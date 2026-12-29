@@ -1,0 +1,36 @@
+name: build-windows
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Run tests and self-test
+        run: |
+          python -m unittest discover -s tests
+          python app.py --self-test
+          python app.py --version
+      - name: Build exe (PyInstaller onedir)
+        run: >
+          python -m PyInstaller --noconfirm --clean --onedir --windowed
+          --name PlzLearnCangjie --collect-all sherpa_onnx
+          --collect-all sounddevice app.py
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item custom_dict.json dist/PlzLearnCangjie/
+          Compress-Archive -Path dist/PlzLearnCangjie -DestinationPath PlzLearnCangjie-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlzLearnCangjie-windows
+          path: PlzLearnCangjie-windows.zip
