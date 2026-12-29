@@ -1,0 +1,404 @@
+"""PlzLearnCangjie v1.0.0 - Cantonese voice input for League of Legends chat.
+
+Hold F8 (configurable) to talk in Cantonese; on release the speech is
+recognized offline (SenseVoice yue), converted to Taiwan Mandarin
+Traditional or Putonghua Simplified, and typed into LoL chat via
+SendInput. No keyboard hook, no injection, no network after model
+download. Auto-send is OFF by default: text lands in the chat box for
+you to review and press Enter yourself.
+"""
+import argparse
+import json
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+
+VERSION = "1.0.0"
+APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) \
+    if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+# Writable dir for settings/log/model: exe dir when frozen, else app dir.
+DATA_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) \
+    else APP_DIR
+LOG_PATH = DATA_DIR / "yuevoice.log"
+SETTINGS_PATH = DATA_DIR / "settings.json"
+CUSTOM_DICT_PATH = DATA_DIR / "custom_dict.json"
+
+DEFAULT_SETTINGS = {
+    "mode": "tw",               # tw = Taiwan Traditional, cn = Simplified
+    "send_mode": "enter",       # enter | shift_enter | cursor
+    "auto_send": False,
+    "hotkey": "F8",
+    "only_lol_foreground": True,
+    "mic_device": None,
+}
+
+
+def log(msg):
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}"
+    try:
+        with open(LOG_PATH, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except Exception:
+        pass
+    print(line, file=sys.stderr, flush=True)
+
+
+def load_settings():
+    settings = dict(DEFAULT_SETTINGS)
+    try:
+        if SETTINGS_PATH.exists():
+            data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                settings.update({k: v for k, v in data.items()
+                                 if k in DEFAULT_SETTINGS})
+    except Exception as exc:
+        log(f"settings load failed, using defaults: {exc}")
+    return settings
+
+
+def save_settings(settings):
+    try:
+        SETTINGS_PATH.write_text(
+            json.dumps(settings, ensure_ascii=False, indent=2),
+            encoding="utf-8")
+    except Exception as exc:
+        log(f"settings save failed: {exc}")
+
+
+def show_error_dialog(title, message):
+    """Visible error, never silent. Tk if available, else Win32/console."""
+    log(f"ERROR {title}: {message}")
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror(title, message)
+        root.destroy()
+        return
+    except Exception:
+        pass
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(0, message, title, 0x10)
+            return
+        except Exception:
+            pass
+    print(f"{title}: {message}", file=sys.stderr)
+
+
+SELF_TEST_CASES = [
+    ("我哋而家去打巴龍", "我們現在去打巴龍", "我们现在去打大龙"),
+    ("唔好入去，佢哋有大絕", "不要進去，他們有大絕", "不要进去，他们有大招"),
+    ("你做咩唔嚟幫手？", "你為什麼不來幫忙？", "你为什么不来帮忙？"),
+    ("呢度好危險，快啲走", "這裡很危險，快點走", "这里很危险，快点走"),
+    ("我冇重擊，等陣先打", "我沒有重擊，等一下再打", "我没有惩戒，等一下再打"),
+    ("佢返咗屋企", "他回了家", "他回了家"),
+    ("唔該幫我插眼", "麻煩幫我插眼", "麻烦帮我插眼"),
+    ("而家唔得閒，等陣再講", "現在沒空，等一下再說", "现在没空，等一下再说"),
+    ("佢哋喺下路，唔好過去", "他們在下路，不要過去", "他们在下路，不要过去"),
+    ("我好想贏，唔好送頭", "我很想贏，不要送頭", "我很想赢，不要送头"),
+]
+
+
+def run_self_test():
+    from converter import convert
+    failures = 0
+    for src, tw, cn in SELF_TEST_CASES:
+        for mode, expected in (("tw", tw), ("cn", cn)):
+            got = convert(src, mode)
+            ok = got == expected
+            failures += 0 if ok else 1
+            print(f"{'OK ' if ok else 'FAIL'} [{mode}] {src} -> {got}"
+                  + ("" if ok else f" (expected {expected})"))
+    import win_input
+    import asr_engine
+    print(f"platform={sys.platform} windows={win_input.IS_WINDOWS} "
+          f"model_ready={asr_engine.model_ready(asr_engine.default_model_dir(DATA_DIR))}")
+    print("self-test:", "PASS" if failures == 0 else f"{failures} FAILURES")
+    return 0 if failures == 0 else 1
+
+
+class Controller:
+    """Hold-to-talk state machine: idle -> recording -> transcribing -> idle."""
+
+    def __init__(self, settings, on_status, on_result):
+        self.settings = settings
+        self.on_status = on_status
+        self.on_result = on_result
+        self.state = "idle"
+        self._stop = threading.Event()
+        self._thread = None
+        self._engine = None
+        self._recorder = None
+        self._record_started = 0.0
+
+    def start(self):
+        self._thread = threading.Thread(target=self._poll_loop, daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+
+    def _poll_loop(self):
+        import win_input
+        while not self._stop.is_set():
+            try:
+                down = win_input.key_down(self.settings["hotkey"])
+                if down and self.state == "idle":
+                    self._begin_recording()
+                elif not down and self.state == "recording":
+                    self._finish_recording()
+            except Exception:
+                log("poll loop error:\n" + traceback.format_exc())
+                self.state = "idle"
+            time.sleep(0.03)
+
+    def _begin_recording(self):
+        from asr_engine import Recorder, AsrEngine, default_model_dir, model_ready
+        if not model_ready(default_model_dir(DATA_DIR)):
+            self.on_status("模型未下載，請先按「下載模型」")
+            time.sleep(0.5)
+            return
+        if self._engine is None:
+            self._engine = AsrEngine(default_model_dir(DATA_DIR))
+        self._recorder = Recorder(device=self.settings.get("mic_device"))
+        try:
+            self._recorder.start()
+        except Exception as exc:
+            self.on_status(f"麥克風開啟失敗：{exc}")
+            log(f"mic start failed: {exc}")
+            return
+        self._record_started = time.time()
+        self.state = "recording"
+        self.on_status("錄音中…放開按鍵即轉換")
+
+    def _finish_recording(self):
+        self.state = "transcribing"
+        duration = time.time() - self._record_started
+        try:
+            samples = self._recorder.stop()
+        except Exception as exc:
+            self.on_status(f"錄音停止失敗：{exc}")
+            self.state = "idle"
+            return
+        if duration < 0.3 or len(samples) < 16000 * 0.3:
+            self.on_status("錄音太短，已取消")
+            self.state = "idle"
+            return
+        self.on_status("辨識中…")
+        threading.Thread(target=self._transcribe_and_deliver,
+                         args=(samples,), daemon=True).start()
+
+    def _transcribe_and_deliver(self, samples):
+        import win_input
+        from converter import convert, load_custom_dict
+        try:
+            raw = self._engine.transcribe_samples(samples)
+            try:
+                custom = load_custom_dict(CUSTOM_DICT_PATH)
+            except ValueError as exc:
+                self.on_status(str(exc))
+                custom = None
+            text = convert(raw, self.settings["mode"], custom)
+            log(f"raw={raw!r} converted={text!r} mode={self.settings['mode']}")
+            self.on_result(raw, text)
+            if not text:
+                self.on_status("辨識不到內容")
+                return
+            if self.settings["only_lol_foreground"] \
+                    and not win_input.is_lol_foreground():
+                self.on_status("LoL 不是前景視窗，未輸入（可在設定取消此限制）")
+                return
+            win_input.deliver(text, self.settings["send_mode"],
+                              self.settings["auto_send"])
+            self.on_status("已輸入" + ("並送出" if self.settings["auto_send"]
+                                       else "，請檢查後按 Enter"))
+        except Exception as exc:
+            log("transcribe/deliver error:\n" + traceback.format_exc())
+            self.on_status(f"辨識失敗：{exc}")
+        finally:
+            self.state = "idle"
+
+
+def run_gui():
+    import tkinter as tk
+    from tkinter import ttk
+    import asr_engine
+    import win_input
+
+    settings = load_settings()
+    root = tk.Tk()
+    root.title(f"PlzLearnCangjie v{VERSION} 廣東話語音輸入")
+    root.geometry("520x560")
+    root.minsize(460, 500)
+
+    status = tk.StringVar(value="就緒")
+    raw_var = tk.StringVar(value="")
+    out_var = tk.StringVar(value="")
+
+    def set_status(msg):
+        root.after(0, status.set, msg)
+
+    def set_result(raw, text):
+        root.after(0, lambda: (raw_var.set(raw), out_var.set(text)))
+
+    controller = Controller(settings, set_status, set_result)
+
+    frame = ttk.Frame(root, padding=12)
+    frame.pack(fill="both", expand=True)
+    ttk.Label(frame, text="按住熱鍵講廣東話，放開即轉換並輸入 LoL 聊天",
+              font=("", 11, "bold")).pack(anchor="w", pady=(0, 8))
+
+    mode_var = tk.StringVar(value=settings["mode"])
+    send_var = tk.StringVar(value=settings["send_mode"])
+    auto_var = tk.BooleanVar(value=settings["auto_send"])
+    lol_var = tk.BooleanVar(value=settings["only_lol_foreground"])
+    hotkey_var = tk.StringVar(value=settings["hotkey"])
+
+    def persist(*_):
+        settings.update(mode=mode_var.get(), send_mode=send_var.get(),
+                        auto_send=auto_var.get(),
+                        only_lol_foreground=lol_var.get(),
+                        hotkey=hotkey_var.get())
+        save_settings(settings)
+
+    box = ttk.LabelFrame(frame, text="輸出語言")
+    box.pack(fill="x", pady=4)
+    ttk.Radiobutton(box, text="台灣國語（繁體，巴龍／大絕／重擊）",
+                    variable=mode_var, value="tw", command=persist).pack(anchor="w")
+    ttk.Radiobutton(box, text="普通話（簡體，大龙／大招／惩戒）",
+                    variable=mode_var, value="cn", command=persist).pack(anchor="w")
+
+    box = ttk.LabelFrame(frame, text="輸入方式")
+    box.pack(fill="x", pady=4)
+    for value, label in (("enter", "Enter 開隊伍聊天後輸入"),
+                         ("shift_enter", "Shift+Enter 開全體聊天後輸入"),
+                         ("cursor", "只輸入到目前游標（不按 Enter）")):
+        ttk.Radiobutton(box, text=label, variable=send_var, value=value,
+                        command=persist).pack(anchor="w")
+    ttk.Checkbutton(box, text="自動送出（輸入後自動按 Enter，預設關）",
+                    variable=auto_var, command=persist).pack(anchor="w")
+    ttk.Checkbutton(box, text="只在 LoL 為前景視窗時輸入（測試 Notepad 時取消）",
+                    variable=lol_var, command=persist).pack(anchor="w")
+
+    row = ttk.Frame(frame)
+    row.pack(fill="x", pady=6)
+    ttk.Label(row, text="按住說話熱鍵：").pack(side="left")
+    combo = ttk.Combobox(row, textvariable=hotkey_var, state="readonly",
+                         values=win_input.HOTKEY_CHOICES, width=14)
+    combo.pack(side="left")
+    combo.bind("<<ComboboxSelected>>", persist)
+
+    model_dir = asr_engine.default_model_dir(DATA_DIR)
+    model_var = tk.StringVar()
+    progress = ttk.Progressbar(frame, maximum=100)
+
+    def refresh_model_label():
+        model_var.set("模型：已就緒（離線辨識）"
+                      if asr_engine.model_ready(model_dir)
+                      else "模型：未下載（約 163 MB，只需一次）")
+    refresh_model_label()
+    ttk.Label(frame, textvariable=model_var).pack(anchor="w", pady=(6, 2))
+    progress.pack(fill="x")
+
+    def download():
+        def work():
+            try:
+                set_status("下載模型中…")
+                asr_engine.download_model(
+                    model_dir,
+                    progress=lambda d, t: root.after(
+                        0, progress.configure, {"value": d * 100 // max(t, 1)}))
+                root.after(0, refresh_model_label)
+                set_status("模型下載完成")
+            except Exception as exc:
+                log("model download error:\n" + traceback.format_exc())
+                root.after(0, lambda: show_error_dialog("模型下載失敗", str(exc)))
+                set_status("模型下載失敗")
+        threading.Thread(target=work, daemon=True).start()
+
+    ttk.Button(frame, text="下載模型", command=download).pack(anchor="w", pady=4)
+    ttk.Label(frame, text="辨識原文：").pack(anchor="w", pady=(8, 0))
+    ttk.Label(frame, textvariable=raw_var, wraplength=480).pack(anchor="w")
+    ttk.Label(frame, text="轉換結果：").pack(anchor="w", pady=(6, 0))
+    ttk.Label(frame, textvariable=out_var, wraplength=480,
+              font=("", 11, "bold")).pack(anchor="w")
+    ttk.Separator(frame).pack(fill="x", pady=10)
+    ttk.Label(frame, textvariable=status, wraplength=480).pack(anchor="w")
+    ttk.Label(frame, text="注意：本程式用 SendInput 模擬鍵盤輸入，不注入遊戲、"
+                          "不安裝鍵盤 hook；但任何第三方工具都有被 Vanguard "
+                          "誤判的風險，請自行評估。",
+              wraplength=480, foreground="#a33").pack(anchor="w", pady=(8, 0))
+
+    if not win_input.IS_WINDOWS:
+        set_status("非 Windows 環境：熱鍵與輸入功能停用（僅供測試轉換）")
+    controller.start()
+    log(f"GUI started v{VERSION} settings={settings}")
+    try:
+        root.mainloop()
+    finally:
+        controller.stop()
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="PlzLearnCangjie",
+        description="Cantonese voice input for LoL chat "
+                    "(Taiwan Traditional / Putonghua Simplified)")
+    parser.add_argument("--version", action="version",
+                        version=f"PlzLearnCangjie {VERSION}")
+    parser.add_argument("--convert", metavar="TEXT",
+                        help="convert Cantonese text and print result")
+    parser.add_argument("--mode", choices=("tw", "cn"), default="tw",
+                        help="tw=Taiwan Traditional, cn=Putonghua Simplified")
+    parser.add_argument("--self-test", action="store_true",
+                        help="run conversion self-test (no mic/model needed)")
+    parser.add_argument("--download-model", action="store_true",
+                        help="download and verify the ASR model, then exit")
+    parser.add_argument("--transcribe", metavar="WAV",
+                        help="transcribe a wav file, print raw + converted")
+    args = parser.parse_args(argv)
+    log(f"start v{VERSION} argv={argv if argv is not None else sys.argv[1:]}")
+    try:
+        if args.convert is not None:
+            from converter import convert, load_custom_dict
+            print(convert(args.convert, args.mode,
+                          load_custom_dict(CUSTOM_DICT_PATH)))
+            return 0
+        if args.self_test:
+            return run_self_test()
+        if args.download_model:
+            import asr_engine
+            asr_engine.download_model(
+                asr_engine.default_model_dir(DATA_DIR),
+                progress=lambda d, t: print(
+                    f"\r{d * 100 // max(t, 1)}%", end="", flush=True))
+            print("\nmodel ready")
+            return 0
+        if args.transcribe:
+            import asr_engine
+            from converter import convert
+            engine = asr_engine.AsrEngine(asr_engine.default_model_dir(DATA_DIR))
+            raw = engine.transcribe_wav(args.transcribe)
+            print("raw:", raw)
+            print("tw:", convert(raw, "tw"))
+            print("cn:", convert(raw, "cn"))
+            return 0
+        return run_gui()
+    except Exception as exc:
+        log("fatal:\n" + traceback.format_exc())
+        if args.convert is None and not args.self_test:
+            show_error_dialog("PlzLearnCangjie 錯誤",
+                              f"{exc}\n\n詳情見 {LOG_PATH}")
+        else:
+            print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

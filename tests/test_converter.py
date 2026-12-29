@@ -1,0 +1,70 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from converter import convert, load_custom_dict, strip_asr_tags, to_simplified
+from app import SELF_TEST_CASES
+
+
+class TestTenCases(unittest.TestCase):
+    def test_tw(self):
+        for src, tw, _cn in SELF_TEST_CASES:
+            with self.subTest(src=src):
+                self.assertEqual(convert(src, "tw"), tw)
+
+    def test_cn(self):
+        for src, _tw, cn in SELF_TEST_CASES:
+            with self.subTest(src=src):
+                self.assertEqual(convert(src, "cn"), cn)
+
+
+class TestConverter(unittest.TestCase):
+    def test_strip_tags(self):
+        self.assertEqual(strip_asr_tags("<|yue|><|NEUTRAL|>我哋去"), "我哋去")
+
+    def test_empty(self):
+        self.assertEqual(convert("", "tw"), "")
+        self.assertEqual(convert("<|yue|>", "cn"), "")
+
+    def test_bad_mode(self):
+        with self.assertRaises(ValueError):
+            convert("我哋", "hk")
+
+    def test_lol_terms_tw_from_cn_words(self):
+        self.assertEqual(convert("打大龍，佢有大招同懲戒", "tw"),
+                         "打巴龍，他有大絕跟重擊")
+
+    def test_lol_terms_cn_from_tw_words(self):
+        self.assertEqual(convert("打巴龍，佢有大絕同重擊", "cn"),
+                         "打大龙，他有大招跟惩戒")
+
+    def test_simplified_chars(self):
+        self.assertEqual(to_simplified("我們這裡"), "我们这里")
+
+    def test_particles(self):
+        self.assertEqual(convert("走啦", "tw"), "走吧")
+
+    def test_custom_dict(self):
+        custom = {"common": {"巴龍": "男爵"}, "tw": {}, "cn": {}}
+        self.assertIn("男爵", convert("打巴龍", "tw", custom))
+
+    def test_load_custom_dict_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "custom_dict.json"
+            p.write_text(json.dumps({"common": {"x": "y"}}), encoding="utf-8")
+            self.assertEqual(load_custom_dict(p)["common"], {"x": "y"})
+            self.assertEqual(load_custom_dict(Path(td) / "nope.json")["tw"], {})
+
+    def test_load_custom_dict_invalid(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "custom_dict.json"
+            p.write_text("{bad", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_custom_dict(p)
+
+
+if __name__ == "__main__":
+    unittest.main()
