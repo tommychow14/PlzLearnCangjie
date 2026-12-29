@@ -66,5 +66,26 @@ class TestConverter(unittest.TestCase):
                 load_custom_dict(p)
 
 
+class TestParentCases(unittest.TestCase):
+    """Regression: replacements must not be re-scanned (得唔得->行不行,
+    not 走不走 via 行->走)."""
+
+    def test_cases(self):
+        cases = [
+            ("唔好打喇，等我返嚟先開團", "不要打了，等我回來再開團",
+             "不要打了，等我回来再开团"),
+            ("對面打野喺下路，小心啲唔好送頭", "對面打野在下路，小心點不要送頭",
+             "对面打野在下路，小心点不要送头"),
+            ("我冇大招，等陣先打得唔得", "我沒有大絕，等一下再打行不行",
+             "我没有大招，等一下再打行不行"),
+            ("唔使驚，我有閃現", "不用怕，我有閃現", "不用怕，我有闪现"),
+            ("你打完未", "你打完了嗎", "你打完了吗"),
+            ("佢返嚟未？", "他回來了嗎？", "他回来了吗？"),
+        ]
+        for src, tw, cn in cases:
+            self.assertEqual(convert(src, "tw"), tw, src)
+            self.assertEqual(convert(src, "cn"), cn, src)
+
+
 if __name__ == "__main__":
     unittest.main()

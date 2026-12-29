@@ -55,6 +55,8 @@ PHRASES = {
     "搵": "找", "揾": "找", "買": "買", "賣": "賣", "畀錢": "付錢",
     "幫手": "幫忙", "幫": "幫", "等": "等", "停": "停", "開始": "開始",
     "搞掂": "搞定", "搞": "弄", "整": "做", "做": "做", "整好": "做好",
+    "返嚟先": "回來再", "返去先": "回去再", "小心啲": "小心點",
+    "唔使驚": "不用怕", "唔好驚": "不要怕",
     "唔好意思": "不好意思", "對唔住": "對不起", "多謝": "謝謝",
     "唔該晒": "太謝謝了", "拜拜": "再見", "早晨": "早安",
     # adjectives / adverbs
@@ -157,10 +159,27 @@ def strip_asr_tags(text):
 
 
 def _apply_dict(text, mapping):
-    for src, dst in sorted(mapping.items(), key=lambda kv: -len(kv[0])):
+    """Single-pass longest match. Output is never re-scanned, so a
+    replacement like 得唔得->行不行 cannot be re-processed by 行->走."""
+    if not mapping:
+        return text
+    by_first = {}
+    for src, dst in mapping.items():
         if src:
-            text = text.replace(src, dst)
-    return text
+            by_first.setdefault(src[0], []).append((src, dst))
+    for entries in by_first.values():
+        entries.sort(key=lambda kv: -len(kv[0]))
+    out, i = [], 0
+    while i < len(text):
+        for src, dst in by_first.get(text[i], ()):
+            if text.startswith(src, i):
+                out.append(dst)
+                i += len(src)
+                break
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
 
 
 def to_simplified(text):
@@ -199,19 +218,23 @@ def convert(text, mode="tw", custom=None):
     out = strip_asr_tags(text)
     if not out:
         return ""
-    out = _apply_dict(out, custom.get("common", {}))
-    for src, dst in _SORTED_PHRASES:
-        if src in out:
-            out = out.replace(src, dst)
+    # Sentence-final 未 = "yet?": 打完未 -> 打完了嗎 (protect 未來/未必/未夠).
+    if not out.endswith(("未來", "未必", "未夠", "未曾")):
+        out = re.sub(r"未([？?。]?)$", r"了嗎\1", out)
+    phrases = dict(PHRASES)
+    phrases.update(custom.get("common", {}))  # user overrides win
+    out = _apply_dict(out, phrases)
     for pattern, repl in REGEX_RULES:
         out = re.sub(pattern, repl, out)
     if mode == "tw":
-        out = _apply_dict(out, LOL_TW)
-        out = _apply_dict(out, custom.get("tw", {}))
+        terms = dict(LOL_TW)
+        terms.update(custom.get("tw", {}))
+        out = _apply_dict(out, terms)
     else:
         out = to_simplified(out)
-        out = _apply_dict(out, LOL_CN)
-        out = _apply_dict(out, custom.get("cn", {}))
+        terms = dict(LOL_CN)
+        terms.update(custom.get("cn", {}))
+        out = _apply_dict(out, terms)
     # Punctuation tidy: no space before CJK punctuation, collapse spaces.
     out = re.sub(r"\s+([，。？！、；：])", r"\1", out)
     out = re.sub(r" {2,}", " ", out).strip()
