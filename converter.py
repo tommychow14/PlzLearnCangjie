@@ -1,0 +1,208 @@
+"""Cantonese colloquial -> Taiwan Mandarin (Traditional) / Putonghua (Simplified).
+
+Pure stdlib, no I/O except optional custom dictionary loading.
+Pipeline: strip ASR tags -> custom dict -> phrase dict (longest first)
+-> regex grammar rules -> mode LoL terms -> (cn only) trad->simp chars.
+"""
+import json
+import re
+from pathlib import Path
+
+MODES = ("tw", "cn")
+
+# Cantonese -> Mandarin (Traditional output). Longest match wins at runtime.
+PHRASES = {
+    # pronouns / people
+    "我哋": "我們", "你哋": "你們", "佢哋": "他們", "佢地": "他們",
+    "我地": "我們", "你地": "你們", "佢": "他", "呢個": "這個",
+    "嗰個": "那個", "邊個": "誰", "邊位": "哪位", "大家": "大家",
+    "自己": "自己", "人哋": "別人", "細路": "小孩子", "老豆": "爸爸",
+    "老母": "媽媽", "阿媽": "媽媽", "阿爸": "爸爸", "朋友": "朋友",
+    # question / function words
+    "做咩": "為什麼", "點解": "為什麼", "點樣": "怎麼樣", "點算": "怎麼辦",
+    "幾時": "什麼時候", "邊度": "哪裡", "邊到": "哪裡", "咩嘢": "什麼",
+    "乜嘢": "什麼", "咩": "什麼", "乜": "什麼", "幾多": "多少",
+    "係唔係": "是不是", "有冇": "有沒有", "得唔得": "行不行",
+    "好唔好": "好不好", "可唔可以": "可不可以", "唔係": "不是",
+    "唔好": "不要", "唔該": "麻煩", "唔使": "不用", "唔知": "不知道",
+    "唔記得": "不記得", "唔想": "不想", "唔鍾意": "不喜歡",
+    "唔得閒": "沒空", "冇時間": "沒時間", "冇辦法": "沒辦法",
+    "冇問題": "沒問題", "冇事": "沒事", "冇": "沒有", "唔": "不",
+    "係": "是", "嘅": "的", "喺": "在", "畀": "給", "俾": "給",
+    "同埋": "和", "同": "跟", "但係": "但是", "不過": "不過",
+    "因為": "因為", "所以": "所以", "如果": "如果", "雖然": "雖然",
+    "或者": "或者", "定係": "還是", "定": "還是", "仲係": "還是",
+    "仲有": "還有", "仲": "還", "已經": "已經", "未": "還沒",
+    "咗": "了", "緊": "正在", "過": "過", "晒": "完", "曬": "完",
+    # time / place
+    "而家": "現在", "依家": "現在", "而加": "現在", "等陣先": "等一下再",
+    "等陣": "等一下", "好想": "很想", "好鍾意": "很喜歡",
+    "一陣": "一下", "陣間": "等一下", "頭先": "剛才", "啱啱": "剛剛",
+    "琴日": "昨天", "聽日": "明天", "今日": "今天", "今晚": "今晚",
+    "尋晚": "昨晚", "朝早": "早上", "晏晝": "中午", "夜晚": "晚上",
+    "呢度": "這裡", "嗰度": "那裡", "呢邊": "這邊", "嗰邊": "那邊",
+    "屋企": "家", "返屋企": "回家", "出面": "外面", "入面": "裡面",
+    "上面": "上面", "下面": "下面", "前面": "前面", "後面": "後面",
+    "隔籬": "旁邊", "附近": "附近", "周圍": "周圍",
+    # verbs
+    "嚟": "來", "去": "去", "返": "回", "入去": "進去", "出嚟": "出來",
+    "入嚟": "進來", "出去": "出去", "返嚟": "回來", "返去": "回去",
+    "行": "走", "走": "走", "企": "站", "坐低": "坐下", "瞓覺": "睡覺",
+    "瞓": "睡", "起身": "起床", "食飯": "吃飯", "食": "吃", "飲": "喝",
+    "睇": "看", "聽": "聽", "講": "說", "話": "說", "諗": "想",
+    "知": "知道", "識": "會", "鍾意": "喜歡", "想": "想", "要": "要",
+    "畀我": "給我", "攞": "拿", "拎": "拿", "放低": "放下",
+    "搵": "找", "揾": "找", "買": "買", "賣": "賣", "畀錢": "付錢",
+    "幫手": "幫忙", "幫": "幫", "等": "等", "停": "停", "開始": "開始",
+    "搞掂": "搞定", "搞": "弄", "整": "做", "做": "做", "整好": "做好",
+    "唔好意思": "不好意思", "對唔住": "對不起", "多謝": "謝謝",
+    "唔該晒": "太謝謝了", "拜拜": "再見", "早晨": "早安",
+    # adjectives / adverbs
+    "好勁": "很厲害", "勁": "厲害", "犀利": "厲害", "正": "棒",
+    "衰": "壞", "差": "差", "靚": "漂亮", "醜": "醜", "大": "大",
+    "細": "小", "多": "多", "少": "少", "快啲": "快點", "快": "快",
+    "慢啲": "慢點", "一啲": "一些", "好啲": "好一點", "啲": "些",
+    "好多": "很多", "好少": "很少", "好快": "很快", "好慢": "很慢",
+    "好危險": "很危險", "危險": "危險", "安全": "安全", "小心": "小心",
+    "開心": "開心", "唔開心": "不開心", "嬲": "生氣", "驚": "害怕",
+    "攰": "累", "肚餓": "肚子餓", "口渴": "口渴", "熱": "熱",
+    "凍": "冷", "真係": "真的", "真": "真", "假": "假", "啱": "對",
+    "錯": "錯", "得": "可以", "唔得": "不行", "得閒": "有空",
+    "忙": "忙", "簡單": "簡單", "難": "難", "容易": "容易",
+    "重要": "重要", "唔緊要": "沒關係", "緊要": "重要",
+    "差唔多": "差不多", "幾乎": "幾乎", "成日": "整天",
+    "成晚": "整晚", "次次": "每次", "有時": "有時候",
+    "成日都": "總是", "梗係": "當然", "梗": "當然", "一定": "一定",
+    "可能": "可能", "應該": "應該", "希望": "希望", "最好": "最好",
+    "千祈": "千萬", "千祈唔好": "千萬不要", "記得": "記得",
+    "唔好再": "不要再", "再": "再", "先": "先", "後": "後",
+    "一齊": "一起", "一齊去": "一起去", "自己一個": "一個人",
+    "咁樣": "這樣", "咁": "這麼", "噉": "這樣", "咁多": "這麼多",
+    "嗰陣": "那時候", "嗰陣時": "那時候", "當時": "當時",
+    "呢陣": "這陣子", "呢排": "最近", "最近": "最近",
+    # gaming / LoL general (mode terms applied later)
+    "打機": "打遊戲", "開局": "開局", "一血": "首殺", "送頭": "送頭",
+    "插眼": "插眼", "排眼": "排眼", "冇眼": "沒視野", "視野": "視野",
+    "開戰": "開團", "打團": "打團", "團戰": "團戰", "推塔": "推塔",
+    "守塔": "守塔", "偷塔": "偷塔", "上路": "上路", "中路": "中路",
+    "下路": "下路", "打野": "打野", "輔助": "輔助", "射手": "射手",
+    "法師": "法師", "坦克": "坦克", "刺客": "刺客", "兵線": "兵線",
+    "補兵": "補兵", "清兵": "清兵", "野怪": "野怪", "紅霸符": "紅霸符",
+    "藍霸符": "藍霸符", "小龍": "小龍", "峽谷先鋒": "峽谷先鋒",
+    "預示者": "預示者", "水龍": "水龍", "火龍": "火龍", "風龍": "風龍",
+    "土龍": "土龍", "遠古巨龍": "遠古巨龍", "閃現": "閃現",
+    "點燃": "點燃", "傳送": "傳送", "治療": "治療", "護盾": "護盾",
+    "虛弱": "虛弱", "淨化": "淨化", "疾跑": "疾跑", "屏障": "屏障",
+    "大絕": "大絕", "大招": "大絕", "巴龍": "巴龍", "大龍": "巴龍",
+    "重擊": "重擊", "懲戒": "重擊", "出裝": "出裝", "裝備": "裝備",
+    "買裝": "買裝備", "回家": "回家", "回城": "回城", "復活": "復活",
+    "死咗": "死了", "殺咗": "殺了", "贏": "贏", "輸": "輸",
+    "投降": "投降", "唔好投降": "不要投降", "穩住": "穩住",
+    "唔好浪": "不要浪", "集中": "集中", "集火": "集火",
+    "保護": "保護", "保我": "保我", "跟我": "跟我", "撤退": "撤退",
+    "走啦": "走吧", "上啦": "上吧", "打啦": "打吧", "等我": "等我",
+    "我嚟啦": "我來了", "嚟啦": "來了", "去啦": "去吧",
+    # sentence particles (dropped or softened)
+    "啦": "了", "喇": "了", "喎": "", "啩": "吧", "咩話": "什麼",
+    "呀": "啊", "啊": "啊", "呢": "呢", "㗎": "的", "嘅話": "的話",
+    "咋": "而已", "啫": "而已", "㖞": "", "囉": "了", "咯": "了",
+}
+
+# Regex grammar rules applied after phrases (order matters).
+REGEX_RULES = [
+    (r"唔好再", "不要再"),
+    (r"([^\s])咗", r"\1了"),
+    (r"冇([^\s])", r"沒有\1"),
+    (r"唔([^\s])", r"不\1"),
+    (r"喺度", "在"),
+    (r"喺", "在"),
+    (r"嘅", "的"),
+    (r"啲", "些"),
+    (r"咁", "這麼"),
+    (r"緊([^\s])", r"正在\1"),
+    (r"\s+", " "),
+]
+
+# Mode-specific LoL terminology. Applied on Traditional text for tw,
+# and after simplified conversion for cn (keys below are simplified there).
+LOL_TW = {"大龍": "巴龍", "大招": "大絕", "懲戒": "重擊",
+          "首殺": "首殺", "峽谷先鋒": "預示者"}
+LOL_CN = {"巴龙": "大龙", "大绝": "大招", "重击": "惩戒",
+          "首杀": "一血", "预示者": "峡谷先锋", "红霸符": "红buff",
+          "蓝霸符": "蓝buff"}
+
+try:
+    from t2s_data import T2S
+except ImportError:  # package-style import fallback
+    from .t2s_data import T2S  # type: ignore
+
+_TAG_RE = re.compile(r"<\|[^|]*\|>")
+_SORTED_PHRASES = sorted(PHRASES.items(), key=lambda kv: -len(kv[0]))
+
+
+def strip_asr_tags(text):
+    """Remove SenseVoice tags like <|yue|><|EMO_UNKNOWN|> and tidy spaces."""
+    text = _TAG_RE.sub("", text or "")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _apply_dict(text, mapping):
+    for src, dst in sorted(mapping.items(), key=lambda kv: -len(kv[0])):
+        if src:
+            text = text.replace(src, dst)
+    return text
+
+
+def to_simplified(text):
+    return "".join(T2S.get(ch, ch) for ch in text)
+
+
+def load_custom_dict(path):
+    """Load custom_dict.json: {"common": {...}, "tw": {...}, "cn": {...}}.
+
+    Returns dict with those three keys (missing/invalid file -> empty maps).
+    Raises ValueError on malformed JSON so the GUI can warn visibly.
+    """
+    result = {"common": {}, "tw": {}, "cn": {}}
+    p = Path(path)
+    if not p.exists():
+        return result
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise ValueError(f"custom_dict.json invalid: {exc}") from exc
+    if isinstance(data, dict):
+        for key in result:
+            if isinstance(data.get(key), dict):
+                result[key] = {str(k): str(v) for k, v in data[key].items()}
+        # Flat dict treated as common.
+        flat = {k: v for k, v in data.items() if isinstance(v, str)}
+        result["common"].update(flat)
+    return result
+
+
+def convert(text, mode="tw", custom=None):
+    """Convert Cantonese colloquial text to mode 'tw' or 'cn'."""
+    if mode not in MODES:
+        raise ValueError(f"unknown mode: {mode!r} (expected tw or cn)")
+    custom = custom or {"common": {}, "tw": {}, "cn": {}}
+    out = strip_asr_tags(text)
+    if not out:
+        return ""
+    out = _apply_dict(out, custom.get("common", {}))
+    for src, dst in _SORTED_PHRASES:
+        if src in out:
+            out = out.replace(src, dst)
+    for pattern, repl in REGEX_RULES:
+        out = re.sub(pattern, repl, out)
+    if mode == "tw":
+        out = _apply_dict(out, LOL_TW)
+        out = _apply_dict(out, custom.get("tw", {}))
+    else:
+        out = to_simplified(out)
+        out = _apply_dict(out, LOL_CN)
+        out = _apply_dict(out, custom.get("cn", {}))
+    # Punctuation tidy: no space before CJK punctuation, collapse spaces.
+    out = re.sub(r"\s+([，。？！、；：])", r"\1", out)
+    out = re.sub(r" {2,}", " ", out).strip()
+    return out
