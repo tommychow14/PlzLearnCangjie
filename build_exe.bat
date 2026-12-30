@@ -18,6 +18,6 @@ if errorlevel 1 (echo PyInstaller build failed & pause & exit /b 1)
 copy /y custom_dict.json "dist\PlzLearnCangjie\custom_dict.json" >nul
 echo.
 echo Built: dist\PlzLearnCangjie\PlzLearnCangjie.exe
-echo First launch: click the model download button (~163 MB, once).
+echo First launch: click the model download button, about 163 MB once.
 pause
 endlocal

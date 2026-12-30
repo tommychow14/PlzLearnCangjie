@@ -52,7 +52,7 @@ class TestApp(unittest.TestCase):
         self.assertEqual(app.DEFAULT_SETTINGS["mode"], "tw")
 
     def test_version(self):
-        self.assertEqual(app.VERSION, "1.0.2")
+        self.assertEqual(app.VERSION, "1.0.3")
 
     def test_no_cmd_window_launcher(self):
         # Normal launch must use pythonw (no console window left open).
@@ -74,6 +74,25 @@ class TestApp(unittest.TestCase):
         s = app.load_settings()
         for key in app.DEFAULT_SETTINGS:
             self.assertIn(key, s)
+
+
+class TestBatchFiles(unittest.TestCase):
+    """cmd.exe: '(' inside echo in an if-block = parse error
+    ('--- was unexpected at this time', seen on Tommy's machine).
+    Batch files must also be CRLF."""
+
+    def test_no_parens_in_echo_and_crlf(self):
+        root = Path(__file__).resolve().parent.parent
+        for bat in root.glob("*.bat"):
+            data = bat.read_bytes()
+            self.assertIn(b"\r\n", data, bat.name)
+            self.assertNotIn(b"\n", data.replace(b"\r\n", b""), bat.name)
+            for line in data.decode("utf-8").splitlines():
+                stripped = line.strip()
+                if stripped.lower().startswith("echo ") or \
+                        stripped.lower() == "echo.":
+                    self.assertNotIn("(", stripped, f"{bat.name}: {line}")
+                    self.assertNotIn(")", stripped, f"{bat.name}: {line}")
 
 
 class TestBootstrap(unittest.TestCase):

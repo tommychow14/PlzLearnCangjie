@@ -12,7 +12,7 @@ if exist ".venv\Scripts\python.exe" (
   echo venv python:
   ".venv\Scripts\python.exe" --version
   ".venv\Scripts\python.exe" -c "import tkinter; print('tkinter OK', tkinter.TkVersion)"
-  echo --- starting app (close GUI to finish) ---
+  echo --- starting app, close GUI to finish ---
   ".venv\Scripts\python.exe" bootstrap.py %*
 ) else (
   echo No .venv found - run run.bat first to install dependencies.
