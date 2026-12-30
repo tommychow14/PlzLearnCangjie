@@ -166,6 +166,9 @@ PHRASES = {
     # 開大絕 misheard as 開大住 (Tommy 2026-12-30).
     "開大住": "開大絕", "放大住": "放大絕", "交大住": "交大絕",
     "大住": "大絕",
+    # ...住 particle after these verbs means 先 (not yet).
+    "落重擊住": "先用重擊", "落鐘擊住": "先用重擊",
+    "開大絕住": "先開大絕", "開大住住": "先開大絕",
 }
 
 # Regex grammar rules applied after phrases (order matters).
