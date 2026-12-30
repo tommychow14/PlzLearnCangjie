@@ -1,4 +1,4 @@
-"""PlzLearnCangjie v1.2.0 - Cantonese voice input.
+"""PlzLearnCangjie v1.2.1 - Cantonese voice input.
 
 Hold F8 (configurable) to talk in Cantonese; on release the speech is
 recognized offline (SenseVoice yue), converted to Taiwan Mandarin
@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) \
     if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 # Writable dir for settings/log/model: exe dir when frozen, else app dir.
@@ -34,6 +34,7 @@ DEFAULT_SETTINGS = {
     "mic_device": None,
     "preroll": True,   # keep mic open, include 0.8s before key press
     "western_punct": True,  # , . ? ! instead of ，。？！
+    "model_choice": "yue",  # yue = SenseVoice-Yue (default) | stock
 }
 
 
@@ -58,6 +59,8 @@ def load_settings():
                                  if k in DEFAULT_SETTINGS})
     except Exception as exc:
         log(f"settings load failed, using defaults: {exc}")
+    if settings.get("model_choice") not in ("yue", "stock"):
+        settings["model_choice"] = "yue"
     return settings
 
 
@@ -191,12 +194,14 @@ class Controller:
 
     def _begin_recording(self):
         from asr_engine import Recorder, AsrEngine, default_model_dir, model_ready
-        if not model_ready(default_model_dir(DATA_DIR)):
-            self.on_status("模型未下載，請先按「下載模型」")
+        choice = self.settings.get("model_choice", "yue")
+        if not model_ready(default_model_dir(DATA_DIR, choice)):
+            self.on_status("所選模型未下載，請先按「下載模型」")
             time.sleep(0.5)
             return
-        if self._engine is None:
-            self._engine = AsrEngine(default_model_dir(DATA_DIR))
+        if self._engine is None or getattr(self, "_engine_choice", None) != choice:
+            self._engine = AsrEngine(default_model_dir(DATA_DIR, choice))
+            self._engine_choice = choice
         try:
             self._get_recorder().begin_capture(
                 include_preroll=bool(self.settings.get("preroll", True)))
@@ -269,7 +274,7 @@ def run_gui():
     settings = load_settings()
     root = tk.Tk()
     root.title(f"PlzLearnCangjie v{VERSION}")
-    root.geometry("520x620")
+    root.geometry("520x680")
     root.minsize(460, 500)
 
     status = tk.StringVar(value="就緒")
@@ -296,6 +301,8 @@ def run_gui():
     hotkey_var = tk.StringVar(value=settings["hotkey"])
     preroll_var = tk.BooleanVar(value=settings.get("preroll", True))
     punct_var = tk.BooleanVar(value=settings.get("western_punct", True))
+    model_choice_var = tk.StringVar(
+        value=settings.get("model_choice", "yue"))
 
     def persist(*_):
         settings.update(mode=mode_var.get(), send_mode=send_var.get(),
@@ -303,7 +310,8 @@ def run_gui():
                         only_lol_foreground=lol_var.get(),
                         hotkey=hotkey_var.get(),
                         preroll=preroll_var.get(),
-                        western_punct=punct_var.get())
+                        western_punct=punct_var.get(),
+                        model_choice=model_choice_var.get())
         save_settings(settings)
 
     box = ttk.LabelFrame(frame, text="輸出語言")
@@ -378,14 +386,24 @@ def run_gui():
     ttk.Label(frame, text="避免用遊戲技能鍵；建議 F 鍵、滑鼠側鍵或組合鍵",
               foreground="#666").pack(anchor="w")
 
-    model_dir = asr_engine.default_model_dir(DATA_DIR)
+    box = ttk.LabelFrame(frame, text="辨識模型")
+    box.pack(fill="x", pady=4)
+    for value, info in asr_engine.MODELS.items():
+        ttk.Radiobutton(box, text=info["label"],
+                        variable=model_choice_var, value=value,
+                        command=lambda: (persist(), refresh_model_label())
+                        ).pack(anchor="w")
+
     model_var = tk.StringVar()
     progress = ttk.Progressbar(frame, maximum=100)
 
     def refresh_model_label():
-        model_var.set("模型：已就緒（離線辨識）"
-                      if asr_engine.model_ready(model_dir)
-                      else "模型：未下載（約 241 MB，只需一次）")
+        choice = model_choice_var.get()
+        info = asr_engine.model_info(choice)
+        ready = asr_engine.model_ready(
+            asr_engine.default_model_dir(DATA_DIR, choice))
+        model_var.set(f"模型：{info['label']} — "
+                      + ("已就緒（離線辨識）" if ready else "未下載"))
     refresh_model_label()
     ttk.Label(frame, textvariable=model_var).pack(anchor="w", pady=(6, 2))
     progress.pack(fill="x")
@@ -394,8 +412,10 @@ def run_gui():
         def work():
             try:
                 set_status("下載模型中…")
+                choice = model_choice_var.get()
                 asr_engine.download_model(
-                    model_dir,
+                    asr_engine.default_model_dir(DATA_DIR, choice),
+                    choice=choice,
                     progress=lambda d, t: root.after(
                         0, progress.configure, {"value": d * 100 // max(t, 1)}))
                 root.after(0, refresh_model_label)
@@ -443,6 +463,8 @@ def main(argv=None):
                         help="tw=Taiwan Traditional, cn=Putonghua Simplified")
     parser.add_argument("--self-test", action="store_true",
                         help="run conversion self-test (no mic/model needed)")
+    parser.add_argument("--model", choices=("yue", "stock"), default=None,
+                        help="ASR model (default: settings, else yue)")
     parser.add_argument("--download-model", action="store_true",
                         help="download and verify the ASR model, then exit")
     parser.add_argument("--transcribe", metavar="WAV",
@@ -459,8 +481,9 @@ def main(argv=None):
             return run_self_test()
         if args.download_model:
             import asr_engine
+            choice = args.model or load_settings()["model_choice"]
             asr_engine.download_model(
-                asr_engine.default_model_dir(DATA_DIR),
+                asr_engine.default_model_dir(DATA_DIR, choice), choice=choice,
                 progress=lambda d, t: print(
                     f"\r{d * 100 // max(t, 1)}%", end="", flush=True))
             print("\nmodel ready")
@@ -468,7 +491,9 @@ def main(argv=None):
         if args.transcribe:
             import asr_engine
             from converter import convert
-            engine = asr_engine.AsrEngine(asr_engine.default_model_dir(DATA_DIR))
+            choice = args.model or load_settings()["model_choice"]
+            engine = asr_engine.AsrEngine(
+                asr_engine.default_model_dir(DATA_DIR, choice))
             raw = engine.transcribe_wav(args.transcribe)
             print("raw:", raw)
             print("tw:", convert(raw, "tw"))

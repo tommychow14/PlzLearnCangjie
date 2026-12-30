@@ -39,6 +39,17 @@ class TestAsrEngine(unittest.TestCase):
             self.assertGreater(size, 0)
             int(sha, 16)
 
+    def test_model_choices_default_yue(self):
+        self.assertEqual(asr_engine.DEFAULT_MODEL, "yue")
+        self.assertEqual(set(asr_engine.MODELS), {"yue", "stock"})
+        self.assertTrue(str(asr_engine.default_model_dir("/x")).endswith(
+            "sensevoice-small-yue"))
+        self.assertTrue(str(asr_engine.default_model_dir("/x", "stock"))
+                        .endswith("2024-07-17"))
+        # unknown choice falls back to yue
+        self.assertEqual(asr_engine.default_model_dir("/x", "bogus"),
+                         asr_engine.default_model_dir("/x", "yue"))
+
     def test_model_not_ready_empty_dir(self):
         with tempfile.TemporaryDirectory() as td:
             self.assertFalse(asr_engine.model_ready(td))
@@ -58,7 +69,7 @@ class TestApp(unittest.TestCase):
         self.assertEqual(app.DEFAULT_SETTINGS["mode"], "tw")
 
     def test_version(self):
-        self.assertEqual(app.VERSION, "1.2.0")
+        self.assertEqual(app.VERSION, "1.2.1")
 
     def test_no_cmd_window_launcher(self):
         # Normal launch must use pythonw (no console window left open).

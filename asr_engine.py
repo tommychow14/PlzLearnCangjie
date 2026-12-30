@@ -8,6 +8,7 @@ per file. Audio never leaves the machine.
 """
 import hashlib
 import os
+import tarfile
 import threading
 import urllib.request
 from pathlib import Path
@@ -28,13 +29,36 @@ MODEL_FILES = {
 MODEL_SIZE = sum(size for size, _ in MODEL_FILES.values())
 MODEL_URL = MODEL_BASE_URL + "/model.int8.onnx"
 MODEL_SHA256 = MODEL_FILES["model.int8.onnx"][1]
+
+DEFAULT_MODEL = "yue"
+MODELS = {
+    "yue": {
+        "label": "SenseVoice-Yue 粵語微調版（預設，約 241 MB）",
+        "dir_name": MODEL_NAME,
+        "size": MODEL_SIZE,
+    },
+    "stock": {
+        "label": "SenseVoice 原版（多語言，約 163 MB）",
+        "dir_name": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
+        "size": 163002883,
+        "archive_url": ("https://github.com/k2-fsa/sherpa-onnx/releases/"
+                        "download/asr-models/sherpa-onnx-sense-voice-"
+                        "zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2"),
+        "archive_sha256": ("7d1efa2138a65b0b488df37f8b89e3d91a60676e416f"
+                           "515b952358d83dfd347e"),
+    },
+}
+
+
+def model_info(choice=DEFAULT_MODEL):
+    return MODELS.get(choice) or MODELS[DEFAULT_MODEL]
 SAMPLE_RATE = 16000
 MAX_SECONDS = 30
 
 
-def default_model_dir(base=None):
+def default_model_dir(base=None, choice=DEFAULT_MODEL):
     base = Path(base) if base else Path(__file__).resolve().parent
-    return base / "models" / MODEL_NAME
+    return base / "models" / model_info(choice)["dir_name"]
 
 
 def model_ready(model_dir):
@@ -77,7 +101,24 @@ def _download_file(url, dest, size, sha256, progress=None, done_before=0,
     return done
 
 
-def download_model(model_dir, progress=None):
+def _download_stock_archive(model_dir, progress=None):
+    info = MODELS["stock"]
+    parent = model_dir.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    archive = parent / (info["dir_name"] + ".tar.bz2")
+    _download_file(info["archive_url"], archive, info["size"],
+                   info["archive_sha256"], progress=progress,
+                   total=info["size"])
+    with tarfile.open(archive, "r:bz2") as tar:
+        for member in tar.getmembers():  # guard against path traversal
+            target = (parent / member.name).resolve()
+            if not str(target).startswith(str(parent.resolve())):
+                raise RuntimeError(f"unsafe path in model archive: {member.name}")
+        tar.extractall(parent)
+    archive.unlink(missing_ok=True)
+
+
+def download_model(model_dir, progress=None, choice=DEFAULT_MODEL):
     """Download + verify the model files. progress(done,total) optional.
 
     Raises RuntimeError on size/SHA mismatch or network error.
@@ -85,6 +126,11 @@ def download_model(model_dir, progress=None):
     """
     model_dir = Path(model_dir)
     if model_ready(model_dir):
+        return model_dir
+    if choice == "stock":
+        _download_stock_archive(model_dir, progress=progress)
+        if not model_ready(model_dir):
+            raise RuntimeError("model extracted but files missing")
         return model_dir
     model_dir.mkdir(parents=True, exist_ok=True)
     done_before = 0
