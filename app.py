@@ -1,4 +1,4 @@
-"""PlzLearnCangjie v1.0.0 - Cantonese voice input for League of Legends chat.
+"""PlzLearnCangjie v1.0.2 - Cantonese voice input for League of Legends chat.
 
 Hold F8 (configurable) to talk in Cantonese; on release the speech is
 recognized offline (SenseVoice yue), converted to Taiwan Mandarin
@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) \
     if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 # Writable dir for settings/log/model: exe dir when frozen, else app dir.

@@ -7,7 +7,7 @@ folder = fso.GetParentFolderName(WScript.ScriptFullName)
 pythonw = folder & "\.venv\Scripts\pythonw.exe"
 If fso.FileExists(pythonw) Then
     shell.CurrentDirectory = folder
-    shell.Run """" & pythonw & """ """ & folder & "\app.py""", 0, False
+    shell.Run """" & pythonw & """ """ & folder & "\bootstrap.py""", 0, False
 Else
     shell.Run """" & folder & "\run.bat""", 1, False
 End If

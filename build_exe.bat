@@ -13,7 +13,7 @@ if not exist ".venv\Scripts\python.exe" (
 ".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onedir ^
   --windowed --name PlzLearnCangjie ^
   --collect-all sherpa_onnx --collect-all sounddevice ^
-  app.py
+  bootstrap.py
 if errorlevel 1 (echo PyInstaller build failed & pause & exit /b 1)
 copy /y custom_dict.json "dist\PlzLearnCangjie\custom_dict.json" >nul
 echo.

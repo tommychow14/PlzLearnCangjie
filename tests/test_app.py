@@ -52,13 +52,13 @@ class TestApp(unittest.TestCase):
         self.assertEqual(app.DEFAULT_SETTINGS["mode"], "tw")
 
     def test_version(self):
-        self.assertEqual(app.VERSION, "1.0.1")
+        self.assertEqual(app.VERSION, "1.0.2")
 
     def test_no_cmd_window_launcher(self):
         # Normal launch must use pythonw (no console window left open).
         root = Path(__file__).resolve().parent.parent
         bat = (root / "run.bat").read_text(encoding="utf-8")
-        self.assertIn('start "" ".venv\\Scripts\\pythonw.exe" app.py', bat)
+        self.assertIn('start "" ".venv\\Scripts\\pythonw.exe" bootstrap.py', bat)
         vbs = (root / "PlzLearnCangjie.vbs").read_text(encoding="utf-8")
         self.assertIn("pythonw.exe", vbs)
         self.assertIn(", 0, False", vbs)  # hidden window style
@@ -74,6 +74,32 @@ class TestApp(unittest.TestCase):
         s = app.load_settings()
         for key in app.DEFAULT_SETTINGS:
             self.assertIn(key, s)
+
+
+class TestBootstrap(unittest.TestCase):
+    """Crash must leave a log, even if app.py itself fails to run."""
+
+    def test_crash_writes_log_and_returns_1(self):
+        import types
+        import bootstrap
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / "yuevoice.log"
+            old_candidates = bootstrap.LOG_CANDIDATES
+            old_app = sys.modules.get("app")
+            fake = types.ModuleType("app")
+            fake.main = lambda argv: (_ for _ in ()).throw(
+                RuntimeError("boom-test"))
+            bootstrap.LOG_CANDIDATES = [str(log)]
+            sys.modules["app"] = fake
+            try:
+                self.assertEqual(bootstrap.main([]), 1)
+            finally:
+                bootstrap.LOG_CANDIDATES = old_candidates
+                if old_app is not None:
+                    sys.modules["app"] = old_app
+            text = log.read_text(encoding="utf-8")
+            self.assertIn("bootstrap start", text)
+            self.assertIn("boom-test", text)
 
 
 if __name__ == "__main__":
