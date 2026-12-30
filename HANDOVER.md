@@ -9,7 +9,7 @@ User does not know Cangjie input — hence the name. He communicates in
 Traditional Chinese with Cantonese wording, short one-line briefs; treat a
 brief as a commission, build + verify, state what is untested.
 
-## Status: v1.3.1 (+ post-release README/dictionary-URL commit), 45 tests pass, 30 commits, 19 tags (v1.0.0–v1.3.1)
+## Status: v1.3.1 (+ post-release README/dictionary-URL commit), 46 tests pass, 31 commits, 19 tags (v1.0.0–v1.3.1)
 
 ## Architecture
 - `bootstrap.py` — earliest entry: log before app import, faulthandler,
@@ -32,7 +32,7 @@ brief as a commission, build + verify, state what is untested.
   (tw: s2t + lol_tw 巴龍/大絕/重擊； cn: t2s + lol_cn 大龙/大招/惩戒；
   yue: s2t only, no phrase conversion) → western punctuation (default
   on, toggleable) → tidy.
-- `dictionary.json` — ALL correction data (~545 phrases incl. ASR
+- `dictionary.json` — ALL correction data (~560 phrases incl. ASR
   mishearing fixes like 開大住→開大絕， 賽就多年→菜就多練； lol_tw/cn;
   s2t_overrides; s2t_keep; t2s 3,221 chars). Hot-reloads on mtime;
   broken JSON keeps last good data. `custom_dict.json` (user's own)

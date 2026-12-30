@@ -51,6 +51,19 @@ class TestTenCases(unittest.TestCase):
             self.assertEqual(convert(raw, "tw"), "菜就多練")
             self.assertEqual(convert(raw, "cn"), "菜就多练")
 
+    def test_shi_m_shi_wan_ga(self):
+        # Tommy 2026-12-30: ASR emits simplified 识/嘎, dictionary only
+        # had traditional 識/㗎, so tw gave 你們識不會玩嘎.
+        self.assertEqual(convert("你哋识唔识玩嘎", "tw"), "你們會不會玩")
+        self.assertEqual(convert("你哋识唔识玩嘎", "cn"), "你们会不会玩")
+        self.assertEqual(convert("你哋識唔識玩㗎", "tw"), "你們會不會玩")
+        self.assertEqual(convert("你哋識唔識玩㗎", "cn"), "你们会不会玩")
+        # 㗎/嘎 = 的 after 係 must survive; 识 compounds stay intact.
+        self.assertEqual(convert("係㗎", "tw"), "是的")
+        self.assertEqual(convert("係嘎", "tw"), "是的")
+        self.assertEqual(convert("知识同常识", "tw"), "知識跟常識")
+        self.assertEqual(convert("知识同常识", "cn"), "知识跟常识")
+
     def test_tw(self):
         for src, tw, _cn in SELF_TEST_CASES:
             with self.subTest(src=src):

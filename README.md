@@ -42,7 +42,7 @@ LoL 用語按模式自動對應：巴龍／大絕／重擊（台）⇄ 大龙／
 - **只在 LoL 為前景時輸入**：預設開，防止文字打進其他程式。
   想先在記事本測試，請暫時取消勾選。
 - **詞典**：所有校正數據喺 `dictionary.json`（片語、LoL 台／簡用語、繁簡字表等，
-  約 545 條片語），改完儲存即生效（唔使重啟）；JSON 改壞會保留上一份可用數據。
+  約 560 條片語），改完儲存即生效（唔使重啟）；JSON 改壞會保留上一份可用數據。
   `custom_dict.json`（你嘅覆蓋，`common`／`tw`／`cn` 三組對照）優先級最高，
   適合加入英雄名、朋友暱稱等。
 - **詞典更新**：「設定」頁可填詞典 URL 再按更新按鈕，下載後會驗證內容、
@@ -98,7 +98,7 @@ python app.py --transcribe test.wav
 ## 開發
 
 ```
-python -m unittest discover -s tests   # stdlib only，Linux 可跑，45 個測試
+python -m unittest discover -s tests   # stdlib only，Linux 可跑，46 個測試
 ```
 
 檔案：`bootstrap.py`（最早入口，先寫 log、faulthandler、出錯彈窗，唔會無聲失敗）、
@@ -112,7 +112,7 @@ SenseVoice 原版依 FunASR Model License）。
 
 ## 已知限制／驗證狀態
 
-- 已驗證：45 個單元測試、SenseVoice-Yue 真實下載同廣東話測試 WAV 轉錄、
+- 已驗證：46 個單元測試、SenseVoice-Yue 真實下載同廣東話測試 WAV 轉錄、
   虛擬顯示器 GUI（Linux）；Windows 上已確認程式開到、錄到音。
 - 未確認：SenseVoice-Yue 喺實際 Windows 機嘅表現、LoL 入面打字、
   Vanguard 行為、自訂熱鍵捕捉、喺程式入面按詞典更新嘅全流程。
