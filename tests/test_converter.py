@@ -42,7 +42,8 @@ class TestTenCases(unittest.TestCase):
         self.assertEqual(convert("绝招", "tw"), "絕招")
         self.assertEqual(convert("台湾", "tw"), "台灣")  # 台 kept
         self.assertEqual(convert("里面", "tw"), "里面")  # 里 kept
-        self.assertEqual(convert("你根本唔识玩", "tw"), "你根本不識玩")
+        self.assertEqual(convert("你根本唔识玩", "tw"), "你根本不會玩")
+        self.assertEqual(convert("你根本唔识玩", "cn"), "你根本不会玩")
         self.assertEqual(convert("你根本唔識玩", "yue"), "你根本唔識玩")
 
     def test_cai_jiu_duo_lian_misheard(self):
