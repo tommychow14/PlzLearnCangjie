@@ -1,4 +1,4 @@
-"""PlzLearnCangjie v1.2.2 - Cantonese voice input.
+"""PlzLearnCangjie v1.3.0 - Cantonese voice input.
 
 Hold F8 (configurable) to talk in Cantonese; on release the speech is
 recognized offline (SenseVoice yue), converted to Taiwan Mandarin
@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.2.2"
+VERSION = "1.3.0"
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) \
     if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 # Writable dir for settings/log/model: exe dir when frozen, else app dir.
@@ -274,7 +274,7 @@ def run_gui():
     settings = load_settings()
     root = tk.Tk()
     root.title(f"PlzLearnCangjie v{VERSION}")
-    root.geometry("520x680")
+    root.geometry("520x560")
     root.minsize(460, 500)
 
     status = tk.StringVar(value="就緒")
@@ -289,8 +289,12 @@ def run_gui():
 
     controller = Controller(settings, set_status, set_result)
 
-    frame = ttk.Frame(root, padding=12)
-    frame.pack(fill="both", expand=True)
+    notebook = ttk.Notebook(root)
+    notebook.pack(fill="both", expand=True)
+    frame = ttk.Frame(notebook, padding=12)      # 主頁: main functions
+    settings_frame = ttk.Frame(notebook, padding=12)  # 設定: everything else
+    notebook.add(frame, text="主頁")
+    notebook.add(settings_frame, text="設定")
     ttk.Label(frame, text="按住熱鍵講廣東話，放開即轉換並輸入聊天",
               font=("", 11, "bold")).pack(anchor="w", pady=(0, 8))
 
@@ -321,7 +325,15 @@ def run_gui():
     ttk.Radiobutton(box, text="普通話（簡體，大龙／大招／惩戒）",
                     variable=mode_var, value="cn", command=persist).pack(anchor="w")
 
-    box = ttk.LabelFrame(frame, text="輸入方式")
+    hotkey_line = ttk.Frame(frame)
+    hotkey_line.pack(fill="x", pady=(6, 0))
+    ttk.Label(hotkey_line, text="按住說話熱鍵：").pack(side="left")
+    ttk.Label(hotkey_line, textvariable=hotkey_var,
+              font=("", 11, "bold")).pack(side="left")
+    ttk.Label(hotkey_line, text="（喺「設定」頁更改）",
+              foreground="#666").pack(side="left")
+
+    box = ttk.LabelFrame(settings_frame, text="輸入方式")
     box.pack(fill="x", pady=4)
     for value, label in (("enter", "Enter 開隊伍聊天後輸入"),
                          ("shift_enter", "Shift+Enter 開全體聊天後輸入"),
@@ -334,17 +346,17 @@ def run_gui():
                     variable=lol_var, command=persist).pack(anchor="w")
 
     ttk.Checkbutton(
-        frame,
+        settings_frame,
         text="預錄前段（撳掣前 0.8 秒都錄埋，只存記憶體）",
         variable=preroll_var,
         command=lambda: (persist(),
                          controller.set_preroll(preroll_var.get()))
         ).pack(anchor="w", pady=(6, 0))
     ttk.Checkbutton(
-        frame, text="西式標點符號（, . ? ! 代替 ，。？！）",
+        settings_frame, text="西式標點符號（, . ? ! 代替 ，。？！）",
         variable=punct_var, command=persist).pack(anchor="w")
 
-    row = ttk.Frame(frame)
+    row = ttk.Frame(settings_frame)
     row.pack(fill="x", pady=6)
     ttk.Label(row, text="按住說話熱鍵：").pack(side="left")
     ttk.Label(row, textvariable=hotkey_var,
@@ -383,10 +395,10 @@ def run_gui():
 
     ttk.Button(row, text="設定熱鍵",
                command=start_capture).pack(side="left")
-    ttk.Label(frame, text="避免用遊戲技能鍵；建議 F 鍵、滑鼠側鍵或組合鍵",
+    ttk.Label(settings_frame, text="避免用遊戲技能鍵；建議 F 鍵、滑鼠側鍵或組合鍵",
               foreground="#666").pack(anchor="w")
 
-    box = ttk.LabelFrame(frame, text="辨識模型")
+    box = ttk.LabelFrame(settings_frame, text="辨識模型")
     box.pack(fill="x", pady=4)
     for value, info in asr_engine.MODELS.items():
         ttk.Radiobutton(box, text=info["label"],
@@ -434,7 +446,7 @@ def run_gui():
               font=("", 11, "bold")).pack(anchor="w")
     ttk.Separator(frame).pack(fill="x", pady=10)
     ttk.Label(frame, textvariable=status, wraplength=480).pack(anchor="w")
-    ttk.Label(frame, text="注意：本程式用 SendInput 模擬鍵盤輸入，不注入遊戲、"
+    ttk.Label(settings_frame, text="注意：本程式用 SendInput 模擬鍵盤輸入，不注入遊戲、"
                           "不安裝鍵盤 hook；但任何第三方工具都有被 Vanguard "
                           "誤判的風險，請自行評估。",
               wraplength=480, foreground="#a33").pack(anchor="w", pady=(8, 0))

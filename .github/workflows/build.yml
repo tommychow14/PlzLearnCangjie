@@ -29,6 +29,7 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item custom_dict.json dist/PlzLearnCangjie/
+          Copy-Item dictionary.json dist/PlzLearnCangjie/
           Compress-Archive -Path dist/PlzLearnCangjie -DestinationPath PlzLearnCangjie-windows.zip
       - uses: actions/upload-artifact@v4
         with:
