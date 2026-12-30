@@ -51,7 +51,7 @@ def download_model(model_dir, progress=None):
     parent = model_dir.parent
     parent.mkdir(parents=True, exist_ok=True)
     archive = parent / (MODEL_NAME + ".tar.bz2.part")
-    req = urllib.request.Request(MODEL_URL, headers={"User-Agent": "PlzLearnCangjie/1.0"})
+    req = urllib.request.Request(MODEL_URL, headers={"User-Agent": "PlzLearnCangjie/1.1"})
     done = 0
     try:
         with urllib.request.urlopen(req, timeout=60) as resp, \
@@ -115,8 +115,13 @@ class AsrEngine:
             return self._recognizer
 
     def transcribe_samples(self, samples, sample_rate=SAMPLE_RATE):
-        """samples: float32 mono numpy array in [-1, 1]. Returns raw text."""
+        """samples: float32 mono numpy array in [-1, 1]. Returns raw text.
+
+        300 ms silence is padded both ends: SenseVoice drops leading
+        syllables when speech starts at sample zero.
+        """
         recognizer = self.load()
+        samples = pad_silence(samples, sample_rate=sample_rate)
         stream = recognizer.create_stream()
         stream.accept_waveform(sample_rate, samples)
         recognizer.decode_stream(stream)
@@ -136,33 +141,69 @@ class AsrEngine:
         return self.transcribe_samples(audio, rate)
 
 
-class Recorder:
-    """Push-to-talk microphone recorder (sounddevice, 16 kHz mono float32)."""
+def pad_silence(samples, seconds=0.3, sample_rate=SAMPLE_RATE):
+    """Return samples with `seconds` of silence padded at both ends."""
+    import numpy as np
+    samples = np.asarray(samples, dtype=np.float32)
+    pad = np.zeros(int(sample_rate * seconds), dtype=np.float32)
+    return np.concatenate([pad, samples, pad])
 
-    def __init__(self, device=None):
+
+class Recorder:
+    """Microphone recorder with pre-roll (sounddevice, 16 kHz mono).
+
+    While listening, the last `preroll_seconds` of audio are kept in a
+    small in-memory ring buffer. begin_capture() starts a recording
+    that already includes that pre-roll, so speech starting the instant
+    the hotkey is pressed is not clipped by stream-open latency.
+    Nothing is written to disk or sent anywhere.
+    """
+
+    def __init__(self, device=None, preroll_seconds=0.8):
         self.device = device
-        self._chunks = []
+        self.preroll_samples = int(SAMPLE_RATE * preroll_seconds)
+        self._ring = []        # recent chunks, trimmed to preroll
+        self._ring_len = 0
+        self._capture = None   # list while capturing, else None
+        self._capture_len = 0
         self._stream = None
         self._lock = threading.Lock()
 
-    def start(self):
-        import sounddevice as sd  # lazy heavy import
+    # -- audio callback / test injection --------------------------------
+    def _on_chunk(self, chunk):
+        """chunk: 1-D float32 numpy array. Called from audio thread."""
         with self._lock:
-            self._chunks = []
+            self._ring.append(chunk)
+            self._ring_len += len(chunk)
+            while self._ring_len > self.preroll_samples and len(self._ring) > 1:
+                self._ring_len -= len(self._ring.pop(0))
+            if self._capture is not None and \
+                    self._capture_len < SAMPLE_RATE * MAX_SECONDS:
+                self._capture.append(chunk)
+                self._capture_len += len(chunk)
 
-            def callback(indata, frames, time_info, status):
-                with self._lock:
-                    if sum(len(c) for c in self._chunks) < SAMPLE_RATE * MAX_SECONDS:
-                        self._chunks.append(indata[:, 0].copy())
-
-            self._stream = sd.InputStream(
-                samplerate=SAMPLE_RATE, channels=1, dtype="float32",
-                device=self.device, callback=callback)
-            self._stream.start()
-
-    def stop(self):
-        """Stop and return float32 numpy samples (may be empty array)."""
+    def inject_chunk(self, chunk):
+        """Feed a chunk as if from the mic (tests / simulation)."""
         import numpy as np
+        self._on_chunk(np.asarray(chunk, dtype=np.float32))
+
+    # -- stream lifecycle ------------------------------------------------
+    def start_listening(self):
+        """Open the mic stream and keep the pre-roll ring filled."""
+        if self._stream is not None:
+            return
+        import sounddevice as sd  # lazy heavy import
+
+        def callback(indata, frames, time_info, status):
+            self._on_chunk(indata[:, 0].copy())
+
+        stream = sd.InputStream(
+            samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+            device=self.device, callback=callback)
+        stream.start()
+        self._stream = stream
+
+    def stop_listening(self):
         if self._stream is not None:
             try:
                 self._stream.stop()
@@ -170,14 +211,48 @@ class Recorder:
             finally:
                 self._stream = None
         with self._lock:
-            chunks, self._chunks = self._chunks, []
+            self._ring, self._ring_len = [], 0
+            self._capture = None
+
+    @property
+    def listening(self):
+        return self._stream is not None
+
+    # -- capture ----------------------------------------------------------
+    def begin_capture(self, include_preroll=True):
+        """Start capturing; includes pre-roll unless disabled.
+
+        Opens the stream first if needed (fallback when pre-roll is
+        off or listening failed earlier).
+        """
+        if self._stream is None:
+            self.start_listening()
+        with self._lock:
+            self._capture = list(self._ring) if include_preroll else []
+            self._capture_len = sum(len(c) for c in self._capture)
+
+    def end_capture(self):
+        """Stop capturing and return float32 samples (may be empty)."""
+        import numpy as np
+        with self._lock:
+            chunks, self._capture = self._capture or [], None
+            self._capture_len = 0
         if not chunks:
             return np.zeros(0, dtype=np.float32)
         return np.concatenate(chunks).astype(np.float32)
 
     @property
     def recording(self):
-        return self._stream is not None
+        return self._capture is not None
+
+    # -- legacy push-to-talk API ------------------------------------------
+    def start(self):
+        self.begin_capture(include_preroll=False)
+
+    def stop(self):
+        samples = self.end_capture()
+        self.stop_listening()
+        return samples
 
 
 def list_input_devices():

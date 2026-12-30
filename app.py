@@ -1,4 +1,4 @@
-"""PlzLearnCangjie v1.0.3 - Cantonese voice input for League of Legends chat.
+"""PlzLearnCangjie v1.1.0 - Cantonese voice input.
 
 Hold F8 (configurable) to talk in Cantonese; on release the speech is
 recognized offline (SenseVoice yue), converted to Taiwan Mandarin
@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.0.3"
+VERSION = "1.1.0"
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) \
     if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 # Writable dir for settings/log/model: exe dir when frozen, else app dir.
@@ -32,6 +32,7 @@ DEFAULT_SETTINGS = {
     "hotkey": "F8",
     "only_lol_foreground": True,
     "mic_device": None,
+    "preroll": True,   # keep mic open, include 0.8s before key press
 }
 
 
@@ -137,12 +138,41 @@ class Controller:
         self._recorder = None
         self._record_started = 0.0
 
+    def _get_recorder(self):
+        if self._recorder is None:
+            from asr_engine import Recorder
+            self._recorder = Recorder(
+                device=self.settings.get("mic_device"))
+        return self._recorder
+
+    def set_preroll(self, enabled):
+        """Apply pre-roll toggle: mic stays open only while enabled."""
+        self.settings["preroll"] = bool(enabled)
+        try:
+            if enabled:
+                self._get_recorder().start_listening()
+                self.on_status("就緒（預錄開啟，撳掣前 0.8 秒都會錄埋）")
+            elif self._recorder is not None:
+                self._recorder.stop_listening()
+                self.on_status("就緒（預錄關閉）")
+        except Exception as exc:
+            log(f"preroll toggle failed: {exc}")
+            self.on_status(f"麥克風開啟失敗：{exc}")
+
     def start(self):
+        if self.settings.get("preroll", True):
+            try:
+                self._get_recorder().start_listening()
+            except Exception as exc:
+                log(f"preroll listen failed: {exc}")
+                self.on_status(f"麥克風開啟失敗：{exc}")
         self._thread = threading.Thread(target=self._poll_loop, daemon=True)
         self._thread.start()
 
     def stop(self):
         self._stop.set()
+        if self._recorder is not None:
+            self._recorder.stop_listening()
 
     def _poll_loop(self):
         import win_input
@@ -156,7 +186,7 @@ class Controller:
             except Exception:
                 log("poll loop error:\n" + traceback.format_exc())
                 self.state = "idle"
-            time.sleep(0.03)
+            time.sleep(0.01)
 
     def _begin_recording(self):
         from asr_engine import Recorder, AsrEngine, default_model_dir, model_ready
@@ -166,9 +196,9 @@ class Controller:
             return
         if self._engine is None:
             self._engine = AsrEngine(default_model_dir(DATA_DIR))
-        self._recorder = Recorder(device=self.settings.get("mic_device"))
         try:
-            self._recorder.start()
+            self._get_recorder().begin_capture(
+                include_preroll=bool(self.settings.get("preroll", True)))
         except Exception as exc:
             self.on_status(f"麥克風開啟失敗：{exc}")
             log(f"mic start failed: {exc}")
@@ -181,12 +211,14 @@ class Controller:
         self.state = "transcribing"
         duration = time.time() - self._record_started
         try:
-            samples = self._recorder.stop()
+            samples = self._recorder.end_capture()
+            if not self.settings.get("preroll", True):
+                self._recorder.stop_listening()
         except Exception as exc:
             self.on_status(f"錄音停止失敗：{exc}")
             self.state = "idle"
             return
-        if duration < 0.3 or len(samples) < 16000 * 0.3:
+        if duration < 0.25:  # held too briefly; pre-roll alone is not speech
             self.on_status("錄音太短，已取消")
             self.state = "idle"
             return
@@ -233,8 +265,8 @@ def run_gui():
 
     settings = load_settings()
     root = tk.Tk()
-    root.title(f"PlzLearnCangjie v{VERSION} 廣東話語音輸入")
-    root.geometry("520x560")
+    root.title(f"PlzLearnCangjie v{VERSION}")
+    root.geometry("520x620")
     root.minsize(460, 500)
 
     status = tk.StringVar(value="就緒")
@@ -251,7 +283,7 @@ def run_gui():
 
     frame = ttk.Frame(root, padding=12)
     frame.pack(fill="both", expand=True)
-    ttk.Label(frame, text="按住熱鍵講廣東話，放開即轉換並輸入 LoL 聊天",
+    ttk.Label(frame, text="按住熱鍵講廣東話，放開即轉換並輸入聊天",
               font=("", 11, "bold")).pack(anchor="w", pady=(0, 8))
 
     mode_var = tk.StringVar(value=settings["mode"])
@@ -259,12 +291,14 @@ def run_gui():
     auto_var = tk.BooleanVar(value=settings["auto_send"])
     lol_var = tk.BooleanVar(value=settings["only_lol_foreground"])
     hotkey_var = tk.StringVar(value=settings["hotkey"])
+    preroll_var = tk.BooleanVar(value=settings.get("preroll", True))
 
     def persist(*_):
         settings.update(mode=mode_var.get(), send_mode=send_var.get(),
                         auto_send=auto_var.get(),
                         only_lol_foreground=lol_var.get(),
-                        hotkey=hotkey_var.get())
+                        hotkey=hotkey_var.get(),
+                        preroll=preroll_var.get())
         save_settings(settings)
 
     box = ttk.LabelFrame(frame, text="輸出語言")
@@ -286,13 +320,55 @@ def run_gui():
     ttk.Checkbutton(box, text="只在 LoL 為前景視窗時輸入（測試 Notepad 時取消）",
                     variable=lol_var, command=persist).pack(anchor="w")
 
+    ttk.Checkbutton(
+        frame,
+        text="預錄前段（撳掣前 0.8 秒都錄埋，只存記憶體）",
+        variable=preroll_var,
+        command=lambda: (persist(),
+                         controller.set_preroll(preroll_var.get()))
+        ).pack(anchor="w", pady=(6, 0))
+
     row = ttk.Frame(frame)
     row.pack(fill="x", pady=6)
     ttk.Label(row, text="按住說話熱鍵：").pack(side="left")
-    combo = ttk.Combobox(row, textvariable=hotkey_var, state="readonly",
-                         values=win_input.HOTKEY_CHOICES, width=14)
-    combo.pack(side="left")
-    combo.bind("<<ComboboxSelected>>", persist)
+    ttk.Label(row, textvariable=hotkey_var,
+              font=("", 11, "bold")).pack(side="left", padx=(0, 8))
+
+    capture = {"active": False, "deadline": 0.0}
+
+    def capture_poll():
+        if not capture["active"]:
+            return
+        spec = win_input.scan_pressed()
+        if spec == "ESC":
+            capture["active"] = False
+            set_status("已取消設定熱鍵")
+            return
+        if spec:
+            capture["active"] = False
+            hotkey_var.set(spec)
+            persist()
+            set_status(f"熱鍵已設定為 {spec}，按住講話")
+            return
+        if time.time() > capture["deadline"]:
+            capture["active"] = False
+            set_status("設定熱鍵逾時，已取消")
+            return
+        root.after(30, capture_poll)
+
+    def start_capture():
+        if not win_input.IS_WINDOWS:
+            set_status("非 Windows 環境，無法擷取熱鍵")
+            return
+        capture["active"] = True
+        capture["deadline"] = time.time() + 10
+        set_status("請按新熱鍵（支援組合鍵／滑鼠側鍵，Esc 取消）…")
+        root.after(30, capture_poll)
+
+    ttk.Button(row, text="設定熱鍵",
+               command=start_capture).pack(side="left")
+    ttk.Label(frame, text="避免用遊戲技能鍵；建議 F 鍵、滑鼠側鍵或組合鍵",
+              foreground="#666").pack(anchor="w")
 
     model_dir = asr_engine.default_model_dir(DATA_DIR)
     model_var = tk.StringVar()

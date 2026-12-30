@@ -11,13 +11,61 @@ import time
 IS_WINDOWS = sys.platform.startswith("win")
 
 VK = {
-    "F6": 0x75, "F7": 0x76, "F8": 0x77, "F9": 0x78, "F10": 0x79,
-    "F11": 0x7A, "F12": 0x7B, "CAPSLOCK": 0x14, "SCROLLLOCK": 0x91,
-    "PAUSE": 0x13, "INSERT": 0x2D, "HOME": 0x24, "END": 0x23,
+    "CAPSLOCK": 0x14, "SCROLLLOCK": 0x91, "NUMLOCK": 0x90,
+    "PAUSE": 0x13, "INSERT": 0x2D, "DELETE": 0x2E, "HOME": 0x24,
+    "END": 0x23, "PAGEUP": 0x21, "PAGEDOWN": 0x22,
     "ENTER": 0x0D, "SHIFT": 0x10, "CTRL": 0x11, "ALT": 0x12,
+    "LSHIFT": 0xA0, "RSHIFT": 0xA1, "LCTRL": 0xA2, "RCTRL": 0xA3,
+    "LALT": 0xA4, "RALT": 0xA5, "WIN": 0x5B,
+    "SPACE": 0x20, "TAB": 0x09, "ESC": 0x1B, "BACKSPACE": 0x08,
+    "LEFT": 0x25, "UP": 0x26, "RIGHT": 0x27, "DOWN": 0x28,
+    "MOUSE3": 0x04, "MOUSE4": 0x05, "MOUSE5": 0x06,
+    "MINUS": 0xBD, "EQUAL": 0xBB, "COMMA": 0xBC, "PERIOD": 0xBE,
+    "SLASH": 0xBF, "SEMICOLON": 0xBA, "QUOTE": 0xDE,
+    "LBRACKET": 0xDB, "RBRACKET": 0xDD, "BACKSLASH": 0xDC,
+    "GRAVE": 0xC0,
 }
+VK.update({f"F{i}": 0x6F + i for i in range(1, 25)})          # F1..F24
+VK.update({chr(c): c for c in range(ord("A"), ord("Z") + 1)})  # A..Z
+VK.update({str(d): 0x30 + d for d in range(10)})               # 0..9
+VK.update({f"NUMPAD{d}": 0x60 + d for d in range(10)})
 HOTKEY_CHOICES = ["F6", "F7", "F8", "F9", "F10", "F11", "F12",
-                  "CAPSLOCK", "SCROLLLOCK", "PAUSE", "INSERT"]
+                  "CAPSLOCK", "SCROLLLOCK", "PAUSE", "INSERT",
+                  "MOUSE4", "MOUSE5"]
+MODIFIERS = ("CTRL", "SHIFT", "ALT", "WIN",
+             "LCTRL", "RCTRL", "LSHIFT", "RSHIFT", "LALT", "RALT")
+_ALIASES = {"CONTROL": "CTRL", "ESCAPE": "ESC", "DEL": "DELETE",
+            "PGUP": "PAGEUP", "PGDN": "PAGEDOWN", "RETURN": "ENTER",
+            "SPACEBAR": "SPACE", "MOUSEMIDDLE": "MOUSE3"}
+
+
+def parse_hotkey(spec):
+    """'CTRL+ALT+V' -> ['CTRL','ALT','V']. Raises ValueError if invalid.
+
+    A hotkey is zero or more modifiers plus exactly one main key,
+    or a single modifier/mouse key on its own.
+    """
+    if not spec or not str(spec).strip():
+        raise ValueError("empty hotkey")
+    parts = []
+    for raw in str(spec).split("+"):
+        name = raw.strip().upper()
+        name = _ALIASES.get(name, name)
+        if name not in VK:
+            raise ValueError(f"unknown key: {raw!r}")
+        if name not in parts:
+            parts.append(name)
+    main = [p for p in parts if p not in MODIFIERS]
+    if len(main) > 1:
+        raise ValueError(f"hotkey needs one main key: {spec!r}")
+    if not main and len(parts) > 1:
+        raise ValueError(f"hotkey needs a main key: {spec!r}")
+    mods = [p for p in parts if p in MODIFIERS]
+    return mods + main
+
+
+def format_hotkey(spec):
+    return "+".join(parse_hotkey(spec))
 
 if IS_WINDOWS:
     import ctypes
@@ -48,14 +96,53 @@ if IS_WINDOWS:
     KEYEVENTF_UNICODE = 0x0004
 
 
-def key_down(name):
-    """True while the named key is physically held (polling, no hook)."""
+def _physical_down(name):
     if not IS_WINDOWS:
         return False
-    vk = VK.get(name.upper())
-    if vk is None:
+    return bool(_user32.GetAsyncKeyState(VK[name]) & 0x8000)
+
+
+def key_down(spec, state_fn=None):
+    """True while every key of the hotkey spec is held (polling, no hook).
+
+    state_fn(name)->bool is injectable for tests.
+    """
+    try:
+        parts = parse_hotkey(spec)
+    except ValueError:
         return False
-    return bool(_user32.GetAsyncKeyState(vk) & 0x8000)
+    down = state_fn or _physical_down
+    return all(down(p) for p in parts)
+
+
+# Capture scan order: mouse/F-keys first, then letters/digits/misc.
+_SCAN_MAIN = (["MOUSE3", "MOUSE4", "MOUSE5"]
+              + [f"F{i}" for i in range(1, 25)]
+              + [chr(c) for c in range(ord("A"), ord("Z") + 1)]
+              + [str(d) for d in range(10)]
+              + ["SPACE", "TAB", "CAPSLOCK", "SCROLLLOCK", "NUMLOCK",
+                 "PAUSE", "INSERT", "DELETE", "HOME", "END",
+                 "PAGEUP", "PAGEDOWN", "LEFT", "UP", "RIGHT", "DOWN",
+                 "MINUS", "EQUAL", "COMMA", "PERIOD", "SLASH",
+                 "SEMICOLON", "QUOTE", "LBRACKET", "RBRACKET",
+                 "BACKSLASH", "GRAVE", "BACKSPACE", "ENTER"]
+              + [f"NUMPAD{d}" for d in range(10)])
+
+
+def scan_pressed(state_fn=None):
+    """Spec of the hotkey currently being pressed, or None.
+
+    For GUI capture: returns 'ESC' alone for cancel, None while only
+    modifiers (or nothing) are held.
+    """
+    down = state_fn or _physical_down
+    if down("ESC"):
+        return "ESC"
+    mods = [m for m in ("CTRL", "SHIFT", "ALT", "WIN") if down(m)]
+    for name in _SCAN_MAIN:
+        if down(name):
+            return "+".join(mods + [name])
+    return None
 
 
 def foreground_title():

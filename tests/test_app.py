@@ -52,7 +52,7 @@ class TestApp(unittest.TestCase):
         self.assertEqual(app.DEFAULT_SETTINGS["mode"], "tw")
 
     def test_version(self):
-        self.assertEqual(app.VERSION, "1.0.3")
+        self.assertEqual(app.VERSION, "1.1.0")
 
     def test_no_cmd_window_launcher(self):
         # Normal launch must use pythonw (no console window left open).
@@ -74,6 +74,71 @@ class TestApp(unittest.TestCase):
         s = app.load_settings()
         for key in app.DEFAULT_SETTINGS:
             self.assertIn(key, s)
+
+
+class TestCustomHotkey(unittest.TestCase):
+    def test_parse_format(self):
+        self.assertEqual(win_input.format_hotkey("ctrl+alt+v"), "CTRL+ALT+V")
+        self.assertEqual(win_input.format_hotkey("F8"), "F8")
+        self.assertEqual(win_input.format_hotkey("mouse4"), "MOUSE4")
+        self.assertEqual(win_input.format_hotkey("control+escape"),
+                         "CTRL+ESC")
+
+    def test_parse_invalid(self):
+        for bad in ("", "NOPE", "A+B", "CTRL+SHIFT"):
+            with self.assertRaises(ValueError):
+                win_input.parse_hotkey(bad)
+
+    def test_key_down_combo(self):
+        held = {"CTRL", "ALT", "V"}
+        self.assertTrue(win_input.key_down(
+            "CTRL+ALT+V", state_fn=lambda n: n in held))
+        self.assertFalse(win_input.key_down(
+            "CTRL+ALT+B", state_fn=lambda n: n in held))
+        self.assertFalse(win_input.key_down("bogus", state_fn=lambda n: True))
+
+    def test_scan_pressed(self):
+        held = {"CTRL", "MOUSE4"}
+        self.assertEqual(win_input.scan_pressed(
+            state_fn=lambda n: n in held), "CTRL+MOUSE4")
+        self.assertEqual(win_input.scan_pressed(
+            state_fn=lambda n: n == "ESC"), "ESC")
+        self.assertIsNone(win_input.scan_pressed(
+            state_fn=lambda n: n == "CTRL"))
+
+
+class TestPreroll(unittest.TestCase):
+    def test_capture_includes_preroll(self):
+        import numpy as np
+        from asr_engine import Recorder, SAMPLE_RATE
+        rec = Recorder(preroll_seconds=0.8)
+        rec._stream = object()  # pretend listening, no real mic
+        rec.inject_chunk(np.ones(SAMPLE_RATE // 2, dtype=np.float32))
+        rec.begin_capture(include_preroll=True)
+        rec.inject_chunk(np.ones(SAMPLE_RATE // 2, dtype=np.float32) * 2)
+        samples = rec.end_capture()
+        self.assertEqual(len(samples), SAMPLE_RATE)
+        self.assertEqual(float(samples[0]), 1.0)   # pre-roll first
+        self.assertEqual(float(samples[-1]), 2.0)  # then live
+
+    def test_ring_trimmed_to_preroll(self):
+        import numpy as np
+        from asr_engine import Recorder, SAMPLE_RATE
+        rec = Recorder(preroll_seconds=0.5)
+        rec._stream = object()
+        for _ in range(4):
+            rec.inject_chunk(np.ones(SAMPLE_RATE // 2, dtype=np.float32))
+        rec.begin_capture(include_preroll=True)
+        samples = rec.end_capture()
+        self.assertLessEqual(len(samples), SAMPLE_RATE)
+
+    def test_pad_silence(self):
+        import numpy as np
+        from asr_engine import pad_silence, SAMPLE_RATE
+        out = pad_silence(np.ones(1600, dtype=np.float32), seconds=0.3)
+        self.assertEqual(len(out), 1600 + 2 * int(SAMPLE_RATE * 0.3))
+        self.assertEqual(float(out[0]), 0.0)
+        self.assertEqual(float(out[-1]), 0.0)
 
 
 class TestBatchFiles(unittest.TestCase):
