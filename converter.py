@@ -210,7 +210,7 @@ def convert(text, mode="tw", custom=None, western_punct=True):
 
 
 DEFAULT_DICTIONARY_URL = (
-    "https://raw.githubusercontent.com/YOUR_GITHUB_USER/PlzLearnCangjie/"
+    "https://raw.githubusercontent.com/tommychow14/PlzLearnCangjie/"
     "master/dictionary.json")
 
 

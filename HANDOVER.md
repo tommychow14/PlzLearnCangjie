@@ -9,7 +9,7 @@ User does not know Cangjie input — hence the name. He communicates in
 Traditional Chinese with Cantonese wording, short one-line briefs; treat a
 brief as a commission, build + verify, state what is untested.
 
-## Status: v1.3.1, 45 tests pass, 28 commits, 19 tags (v1.0.0–v1.3.1)
+## Status: v1.3.1 (+ post-release README/dictionary-URL commit), 45 tests pass, 30 commits, 19 tags (v1.0.0–v1.3.1)
 
 ## Architecture
 - `bootstrap.py` — earliest entry: log before app import, faulthandler,
@@ -38,8 +38,9 @@ brief as a commission, build + verify, state what is untested.
   broken JSON keeps last good data. `custom_dict.json` (user's own)
   has highest priority. Dictionary can update from GitHub:
   設定頁 URL + button, validated, .bak backup, atomic replace.
-  Default URL still has YOUR_GITHUB_USER placeholder
-  (repo name PlzLearnCangjie) — pending user creating the repo.
+  Default URL points at the public repo
+  github.com/tommychow14/PlzLearnCangjie (created 2026-12-30,
+  deploy-key push of master + tags).
 - `win_input.py` — SendInput KEYEVENTF_UNICODE char-by-char (LoL chat
   ignores paste). NO keyboard hook, NO injection, NO game memory
   access. Vanguard synthetic-input risk disclosed in README/GUI.
@@ -71,14 +72,15 @@ brief as a commission, build + verify, state what is untested.
   errors （落重擊/開大絕 misheard; dictionary workarounds added,
   raw ASR text for 落重擊 still unknown).
 - Unconfirmed: SenseVoice-Yue on his machine, in-LoL typing,
-  Vanguard behavior, custom hotkey capture, GitHub dictionary update
-  end-to-end (repo not created yet).
+  Vanguard behavior, custom hotkey capture, dictionary update
+  end-to-end inside the app (repo + raw URL live since 2026-12-30).
 
 ## Next steps
-1. User creates public GitHub repo `PlzLearnCangjie`, adds deploy key
-   (write access), pushes master + tags; set DEFAULT_DICTIONARY_URL
-   in converter.py to his account. Then dictionary fixes = push +
-   user clicks update button.
+1. DONE 2026-12-30: public GitHub repo
+   github.com/tommychow14/PlzLearnCangjie created, deploy key
+   (write access) added, master + tags pushed,
+   DEFAULT_DICTIONARY_URL set to tommychow14. Dictionary fixes =
+   push + user clicks update button.
 2. Collect recognition errors as: spoken phrase / GUI 辨識原文 /
    converted output / expected output → add to dictionary.json
    phrases + tests, push.
