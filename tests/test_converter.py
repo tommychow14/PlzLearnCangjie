@@ -10,6 +10,19 @@ from app import SELF_TEST_CASES
 
 
 class TestTenCases(unittest.TestCase):
+    def test_s2t_variant_collisions(self):
+        # 說/説 both simplify to 说; tw must still restore 說 (Tommy).
+        self.assertEqual(convert("佢说咩", "tw"), "他說什麼")
+        self.assertEqual(convert("为什么", "tw"), "為什麼")
+        self.assertEqual(convert("绝招", "tw"), "絕招")
+        self.assertEqual(convert("台湾", "tw"), "台灣")  # 台 kept
+        self.assertEqual(convert("里面", "tw"), "里面")  # 里 kept
+
+    def test_cai_jiu_duo_lian_misheard(self):
+        for raw in ("賽就多年", "赛就多年", "坐了很多年"):
+            self.assertEqual(convert(raw, "tw"), "菜就多練")
+            self.assertEqual(convert(raw, "cn"), "菜就多练")
+
     def test_tw(self):
         for src, tw, _cn in SELF_TEST_CASES:
             with self.subTest(src=src):
