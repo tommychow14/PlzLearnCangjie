@@ -324,6 +324,8 @@ def run_gui():
                     variable=mode_var, value="tw", command=persist).pack(anchor="w")
     ttk.Radiobutton(box, text="普通話（簡體，大龙／大招／惩戒）",
                     variable=mode_var, value="cn", command=persist).pack(anchor="w")
+    ttk.Radiobutton(box, text="粵語直出（繁體，唔轉國語）",
+                    variable=mode_var, value="yue", command=persist).pack(anchor="w")
 
     hotkey_line = ttk.Frame(frame)
     hotkey_line.pack(fill="x", pady=(6, 0))
@@ -471,8 +473,8 @@ def main(argv=None):
                         version=f"PlzLearnCangjie {VERSION}")
     parser.add_argument("--convert", metavar="TEXT",
                         help="convert Cantonese text and print result")
-    parser.add_argument("--mode", choices=("tw", "cn"), default="tw",
-                        help="tw=Taiwan Traditional, cn=Putonghua Simplified")
+    parser.add_argument("--mode", choices=("tw", "cn", "yue"), default="tw",
+                        help="tw=Taiwan Traditional, cn=Putonghua Simplified, yue=Cantonese direct (Traditional)")
     parser.add_argument("--self-test", action="store_true",
                         help="run conversion self-test (no mic/model needed)")
     parser.add_argument("--model", choices=("yue", "stock"), default=None,
@@ -510,6 +512,7 @@ def main(argv=None):
             print("raw:", raw)
             print("tw:", convert(raw, "tw"))
             print("cn:", convert(raw, "cn"))
+            print("yue:", convert(raw, "yue"))
             return 0
         return run_gui()
     except Exception as exc:

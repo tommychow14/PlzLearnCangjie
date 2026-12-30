@@ -9,7 +9,7 @@ import re
 import sys
 from pathlib import Path
 
-MODES = ("tw", "cn")
+MODES = ("tw", "cn", "yue")
 
 # All correction data lives in dictionary.json next to this file
 # (phrases / lol_tw / lol_cn / s2t_overrides / s2t_keep / t2s), so it
@@ -175,6 +175,14 @@ def convert(text, mode="tw", custom=None, western_punct=True):
     out = strip_asr_tags(text)
     if not out:
         return ""
+    if mode == "yue":
+        # Cantonese direct output: keep the spoken words as-is, only
+        # normalize simplified chars to traditional (ASR emits 龙/说).
+        out = to_traditional(out)
+        if western_punct:
+            out = "".join(WESTERN_PUNCT.get(ch, ch) for ch in out)
+        out = re.sub(r"\s+([，。？！、；：])", r"\1", out)
+        return re.sub(r" {2,}", " ", out).strip()
     # Sentence-final 未 = "yet?": 打完未 -> 打完了嗎 (protect 未來/未必/未夠).
     if not out.endswith(("未來", "未必", "未夠", "未曾")):
         out = re.sub(r"未([？?。]?)$", r"了嗎\1", out)

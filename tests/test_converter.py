@@ -10,6 +10,14 @@ from app import SELF_TEST_CASES
 
 
 class TestTenCases(unittest.TestCase):
+    def test_yue_direct_output_s2t(self):
+        # Cantonese kept as spoken; simplified chars -> traditional.
+        self.assertEqual(convert("佢哋冇惩戒，快啲嚟幫手打大龙。", "yue"),
+                         "佢哋冇懲戒,快啲嚟幫手打大龍.")
+        self.assertEqual(convert("我唔知点解佢说咁嘅说话", "yue"),
+                         "我唔知點解佢說咁嘅說話")
+        self.assertEqual(convert("菜就多练啦", "yue"), "菜就多練啦")
+
     def test_s2t_variant_collisions(self):
         # 說/説 both simplify to 说; tw must still restore 說 (Tommy).
         self.assertEqual(convert("佢说咩", "tw"), "他說什麼")
