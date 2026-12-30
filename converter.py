@@ -225,6 +225,38 @@ def to_simplified(text):
     return "".join(T2S.get(ch, ch) for ch in text)
 
 
+# ASR often emits simplified characters (巴龙). In tw mode normalize
+# them back to traditional: reverse of T2S where unambiguous, plus
+# curated picks for common collisions (发->發 not 髮, 干->幹 not 乾).
+_S2T_OVERRIDES = {"发": "發", "干": "幹", "历": "歷", "团": "團",
+                  "汇": "匯", "当": "當", "恶": "惡", "启": "啟",
+                  "叹": "嘆", "尝": "嘗", "苏": "蘇", "净": "淨",
+                  "尽": "盡", "别": "別", "个": "個", "并": "並",
+                  "系": "系", "后": "後"}
+
+
+def _build_s2t():
+    rev, ambiguous = {}, set()
+    for trad, simp in T2S.items():
+        if simp in rev and rev[simp] != trad:
+            ambiguous.add(simp)
+        else:
+            rev[simp] = trad
+    for simp in ambiguous:
+        rev.pop(simp, None)
+    rev.update(_S2T_OVERRIDES)
+    for keep in "里面系吃表局家克真谷累才同周游巨千郁出床回":
+        rev.pop(keep, None)
+    return rev
+
+
+S2T = _build_s2t()
+
+
+def to_traditional(text):
+    return "".join(S2T.get(ch, ch) for ch in text)
+
+
 def load_custom_dict(path):
     """Load custom_dict.json: {"common": {...}, "tw": {...}, "cn": {...}}.
 
@@ -266,6 +298,7 @@ def convert(text, mode="tw", custom=None):
     for pattern, repl in REGEX_RULES:
         out = re.sub(pattern, repl, out)
     if mode == "tw":
+        out = to_traditional(out)  # ASR simplified chars -> traditional
         terms = dict(LOL_TW)
         terms.update(custom.get("tw", {}))
         out = _apply_dict(out, terms)

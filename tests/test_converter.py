@@ -134,5 +134,23 @@ class TestDictionaryAudit(unittest.TestCase):
             self.assertEqual(convert(src, "cn"), cn, src)
 
 
+class TestSimplifiedAsrInput(unittest.TestCase):
+    """ASR emits simplified chars; tw mode must normalize to traditional."""
+
+    def test_cases(self):
+        cases = [
+            ("食巴龙啦", "吃巴龍啦", "吃大龙啦"),
+            ("打大龙", "打巴龍", "打大龙"),
+            ("佢哋冇惩戒", "他們沒有重擊", "他们没有惩戒"),
+            ("呢几个字都表达唔到我想讲嘅意思",
+             "這幾個字都表達不到我想說的意思",
+             "这几个字都表达不到我想说的意思"),
+            ("公里上面", "公里上面", "公里上面"),
+        ]
+        for src, tw, cn in cases:
+            self.assertEqual(convert(src, "tw"), tw, src)
+            self.assertEqual(convert(src, "cn"), cn, src)
+
+
 if __name__ == "__main__":
     unittest.main()
