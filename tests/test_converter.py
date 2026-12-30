@@ -87,5 +87,23 @@ class TestParentCases(unittest.TestCase):
             self.assertEqual(convert(src, "cn"), cn, src)
 
 
+class TestProtectiveCompounds(unittest.TestCase):
+    """Regression: single-char rules must not mangle common compounds
+    (話->說 broke 電話, 正->棒 broke 正常, 行->走 broke 銀行)."""
+
+    def test_cases(self):
+        cases = [
+            ("打電話俾我", "打電話給我", "打电话给我"),
+            ("正常打", "正常打", "正常打"),
+            ("我覺得唔得", "我覺得不行", "我觉得不行"),
+            ("銀行", "銀行", "银行"),
+            ("整理裝備", "整理裝備", "整理装备"),
+            ("食嘢", "吃東西", "吃东西"),
+        ]
+        for src, tw, cn in cases:
+            self.assertEqual(convert(src, "tw"), tw, src)
+            self.assertEqual(convert(src, "cn"), cn, src)
+
+
 if __name__ == "__main__":
     unittest.main()
