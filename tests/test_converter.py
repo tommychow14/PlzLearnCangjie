@@ -172,6 +172,10 @@ class TestSmiteVariants(unittest.TestCase):
             self.assertEqual(convert(src, "tw"), "用重擊", src)
             self.assertEqual(convert(src, "cn"), "用惩戒", src)
         self.assertEqual(convert("快啲落重擊", "tw"), "快點用重擊")
+        # 開大絕 misheard as 開大住
+        self.assertEqual(convert("開大住", "tw"), "開大絕")
+        self.assertEqual(convert("開大住", "cn"), "开大招")
+        self.assertEqual(convert("大住好未", "tw"), "大絕好了嗎")
 
 
 if __name__ == "__main__":
