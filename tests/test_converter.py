@@ -105,5 +105,34 @@ class TestProtectiveCompounds(unittest.TestCase):
             self.assertEqual(convert(src, "cn"), cn, src)
 
 
+class TestDictionaryAudit(unittest.TestCase):
+    """2026-12-30 recheck: ~150 LoL/daily phrases audited by hand."""
+
+    def test_cases(self):
+        cases = [
+            ("我同意你", "我同意你", "我同意你"),
+            ("佢哋同時嚟", "他們同時來", "他们同时来"),
+            ("我同學都喺度", "我同學都在這裡", "我同学都在这里"),
+            ("肯定唔得", "肯定不行", "肯定不行"),
+            ("未來再講", "未來再說", "未来再说"),
+            ("唔好緊張", "不要緊張", "不要紧张"),
+            ("打緊龍", "正在打龍", "正在打龙"),
+            ("食緊飯", "正在吃飯", "正在吃饭"),
+            ("佢返工喇", "他上班了", "他上班了"),
+            ("知識就係力量", "知識就是力量", "知识就是力量"),
+            ("唔好搞笑", "不要搞笑", "不要搞笑"),
+            ("買裝備", "買裝備", "买装备"),
+            ("贏咗喇", "贏了", "赢了"),
+            ("快啲啦", "快點啦", "快点啦"),
+            ("知唔知點打", "知不知道點打", "知不知道点打"),
+            ("昨日下晝同同事去行山", "昨天下午跟同事去爬山",
+             "昨天下午跟同事去爬山"),
+            ("我諗住去游水", "我打算去游泳", "我打算去游泳"),
+        ]
+        for src, tw, cn in cases:
+            self.assertEqual(convert(src, "tw"), tw, src)
+            self.assertEqual(convert(src, "cn"), cn, src)
+
+
 if __name__ == "__main__":
     unittest.main()
