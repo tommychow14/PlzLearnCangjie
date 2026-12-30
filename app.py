@@ -35,6 +35,7 @@ DEFAULT_SETTINGS = {
     "preroll": True,   # keep mic open, include 0.8s before key press
     "western_punct": True,  # , . ? ! instead of ，。？！
     "model_choice": "yue",  # yue = SenseVoice-Yue (default) | stock
+    "dictionary_url": "",   # blank = converter.DEFAULT_DICTIONARY_URL
 }
 
 
@@ -408,6 +409,33 @@ def run_gui():
                         command=lambda: (persist(), refresh_model_label())
                         ).pack(anchor="w")
 
+    dict_box = ttk.LabelFrame(settings_frame, text="詞典更新（GitHub）")
+    dict_box.pack(fill="x", pady=4)
+    import converter as _converter
+    dict_url_var = tk.StringVar(
+        value=settings.get("dictionary_url")
+        or _converter.DEFAULT_DICTIONARY_URL)
+    ttk.Entry(dict_box, textvariable=dict_url_var).pack(
+        fill="x", padx=4, pady=4)
+
+    def update_dict():
+        url = dict_url_var.get().strip()
+        settings["dictionary_url"] = url
+        save_settings(settings)
+
+        def work():
+            try:
+                set_status("下載詞典中…")
+                count = _converter.update_dictionary(url)
+                set_status(f"詞典已更新（{count} 條詞組），即時生效")
+            except Exception as exc:
+                log("dictionary update error:\n" + traceback.format_exc())
+                set_status(f"詞典更新失敗：{exc}")
+        threading.Thread(target=work, daemon=True).start()
+
+    ttk.Button(dict_box, text="由 GitHub 更新詞典",
+               command=update_dict).pack(anchor="w", padx=4, pady=(0, 4))
+
     model_var = tk.StringVar()
     progress = ttk.Progressbar(frame, maximum=100)
 
@@ -479,6 +507,8 @@ def main(argv=None):
                         help="run conversion self-test (no mic/model needed)")
     parser.add_argument("--model", choices=("yue", "stock"), default=None,
                         help="ASR model (default: settings, else yue)")
+    parser.add_argument("--update-dictionary", action="store_true",
+                        help="download dictionary.json from GitHub, then exit")
     parser.add_argument("--download-model", action="store_true",
                         help="download and verify the ASR model, then exit")
     parser.add_argument("--transcribe", metavar="WAV",
@@ -493,6 +523,13 @@ def main(argv=None):
             return 0
         if args.self_test:
             return run_self_test()
+        if args.update_dictionary:
+            import converter
+            url = load_settings().get("dictionary_url") \
+                or converter.DEFAULT_DICTIONARY_URL
+            count = converter.update_dictionary(url)
+            print(f"dictionary updated: {count} phrases")
+            return 0
         if args.download_model:
             import asr_engine
             choice = args.model or load_settings()["model_choice"]

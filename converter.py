@@ -207,3 +207,39 @@ def convert(text, mode="tw", custom=None, western_punct=True):
     out = re.sub(r"\s+([，。？！、；：])", r"\1", out)
     out = re.sub(r" {2,}", " ", out).strip()
     return out
+
+
+DEFAULT_DICTIONARY_URL = (
+    "https://raw.githubusercontent.com/YOUR_GITHUB_USER/PlzLearnCangjie/"
+    "master/dictionary.json")
+
+
+def update_dictionary(url, path=None):
+    """Download dictionary.json from url (GitHub raw), validate, replace.
+
+    Keeps a .bak of the previous file. Raises ValueError on invalid
+    content, OSError/URLError on network failure; the existing file is
+    left untouched in both cases. Returns phrase count.
+    """
+    import urllib.request
+    target = Path(path) if path else _DICT_PATH
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "PlzLearnCangjie-dictionary-update"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw = resp.read()
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except Exception as exc:
+        raise ValueError(f"downloaded dictionary is not valid JSON: {exc}")
+    phrases = data.get("phrases") if isinstance(data, dict) else None
+    if not isinstance(phrases, dict) or len(phrases) < 100:
+        raise ValueError("downloaded dictionary missing phrases section")
+    for key in ("lol_tw", "lol_cn", "s2t_overrides", "t2s"):
+        if not isinstance(data.get(key), dict):
+            raise ValueError(f"downloaded dictionary missing {key} section")
+    if target.exists():
+        target.with_suffix(".json.bak").write_bytes(target.read_bytes())
+    tmp = target.with_suffix(".json.part")
+    tmp.write_bytes(raw)
+    tmp.replace(target)  # atomic; converter hot-reloads on mtime change
+    return len(phrases)

@@ -10,6 +10,23 @@ from app import SELF_TEST_CASES
 
 
 class TestTenCases(unittest.TestCase):
+    def test_update_dictionary_validates(self):
+        import json as _json, pathlib as _pl, tempfile as _tf
+        import converter as _c
+        with _tf.TemporaryDirectory() as td:
+            td = _pl.Path(td)
+            data = _json.loads((_pl.Path(__file__).parent.parent
+                                / "dictionary.json").read_text("utf-8"))
+            src, dst = td / "new.json", td / "dictionary.json"
+            src.write_text(_json.dumps(data, ensure_ascii=False), "utf-8")
+            dst.write_text("{}", "utf-8")
+            self.assertGreater(_c.update_dictionary(src.as_uri(), dst), 100)
+            self.assertTrue((td / "dictionary.json.bak").exists())
+            bad = td / "bad.json"
+            bad.write_text('{"phrases": {}}', "utf-8")
+            with self.assertRaises(ValueError):
+                _c.update_dictionary(bad.as_uri(), dst)
+
     def test_yue_direct_output_s2t(self):
         # Cantonese kept as spoken; simplified chars -> traditional.
         self.assertEqual(convert("佢哋冇惩戒，快啲嚟幫手打大龙。", "yue"),
