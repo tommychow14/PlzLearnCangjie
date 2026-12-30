@@ -52,7 +52,16 @@ class TestApp(unittest.TestCase):
         self.assertEqual(app.DEFAULT_SETTINGS["mode"], "tw")
 
     def test_version(self):
-        self.assertEqual(app.VERSION, "1.0.0")
+        self.assertEqual(app.VERSION, "1.0.1")
+
+    def test_no_cmd_window_launcher(self):
+        # Normal launch must use pythonw (no console window left open).
+        root = Path(__file__).resolve().parent.parent
+        bat = (root / "run.bat").read_text(encoding="utf-8")
+        self.assertIn('start "" ".venv\\Scripts\\pythonw.exe" app.py', bat)
+        vbs = (root / "PlzLearnCangjie.vbs").read_text(encoding="utf-8")
+        self.assertIn("pythonw.exe", vbs)
+        self.assertIn(", 0, False", vbs)  # hidden window style
 
     def test_cli_convert(self):
         self.assertEqual(

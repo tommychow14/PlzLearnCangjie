@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) \
     if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 # Writable dir for settings/log/model: exe dir when frozen, else app dir.
@@ -42,7 +42,8 @@ def log(msg):
             fh.write(line + "\n")
     except Exception:
         pass
-    print(line, file=sys.stderr, flush=True)
+    if sys.stderr is not None:  # pythonw.exe (no console) has no stderr
+        print(line, file=sys.stderr, flush=True)
 
 
 def load_settings():

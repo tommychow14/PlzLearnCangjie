@@ -2,6 +2,12 @@
 setlocal
 cd /d "%~dp0"
 rem PlzLearnCangjie zero-config launcher: creates .venv and installs deps once.
+rem Normal launch uses pythonw.exe so NO Cmd window stays open.
+rem With CLI arguments (e.g. --self-test) it stays in this console.
+if exist ".venv\Scripts\pythonw.exe" if "%~1"=="" (
+  start "" ".venv\Scripts\pythonw.exe" app.py
+  exit /b 0
+)
 where py >nul 2>nul
 if %errorlevel%==0 (set "PY=py -3") else (set "PY=python")
 %PY% --version >nul 2>nul
@@ -20,10 +26,9 @@ if not exist ".venv\Scripts\python.exe" (
   ".venv\Scripts\python.exe" -m pip install -r requirements.txt
   if errorlevel 1 (echo dependency install failed & pause & exit /b 1)
 )
-".venv\Scripts\python.exe" app.py %*
-if errorlevel 1 (
-  echo.
-  echo [PlzLearnCangjie] Exited with an error. See yuevoice.log in this folder.
-  pause
+if "%~1"=="" (
+  start "" ".venv\Scripts\pythonw.exe" app.py
+  exit /b 0
 )
-endlocal
+".venv\Scripts\python.exe" app.py %*
+exit /b %errorlevel%
