@@ -169,6 +169,10 @@ PHRASES = {
     # ...住 particle after these verbs means 先 (not yet).
     "落重擊住": "先用重擊", "落鐘擊住": "先用重擊",
     "開大絕住": "先開大絕", "開大住住": "先開大絕",
+    # LoL vocab audit 2026-12-30 (other words + combinations).
+    "凍線": "凍線", "落嚟": "下來", "打龍住先": "打龍,先", "打龍住": "先打龍",
+    "打唔入": "打不動", "呢波": "這波", "呢個": "這個",
+    "呢啲": "這些", "就嚟跌": "快倒了", "塔跌": "塔倒",
 }
 
 # Regex grammar rules applied after phrases (order matters).
@@ -182,7 +186,9 @@ REGEX_RULES = [
     (r"嘅", "的"),
     (r"啲", "些"),
     (r"咁", "這麼"),
-    (r"([打食飲睇聽講做玩走跑追守推控買賣等諗寫讀唱跳瞓企坐吃喝看說站睡想])緊", r"在\1"),  # V緊O -> 在VO (Tommy: 正在->在)
+    (r"([打食飲睇聽講做玩走跑追守推控買賣等諗寫讀唱跳瞓企坐吃喝看說站睡想蹲])緊", r"在\1"),  # V緊O -> 在VO (Tommy: 正在->在)
+    (r"(他|她|我們|你們|他們|我|你)個", r"\1的"),  # 佢個射手 -> 他的射手
+    (r"打(.{1,2})不入", r"打不動\1"),  # 打佢唔入 -> 打不動他
     (r"了了", "了"),
     (r"\s+", " "),
 ]
@@ -258,7 +264,7 @@ def _build_s2t():
     for simp in ambiguous:
         rev.pop(simp, None)
     rev.update(_S2T_OVERRIDES)
-    for keep in "里面系吃表局家克真谷累才同周游巨千郁出床回":
+    for keep in "里面系吃表局家克真谷累才同周游巨千郁出床回核合即":
         rev.pop(keep, None)
     return rev
 

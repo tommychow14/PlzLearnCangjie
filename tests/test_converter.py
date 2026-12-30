@@ -178,6 +178,18 @@ class TestSmiteVariants(unittest.TestCase):
         self.assertEqual(convert("大住好未", "tw"), "大絕好了嗎")
         self.assertEqual(convert("唔好落重擊住", "tw"), "不要先用重擊")
         self.assertEqual(convert("唔好開大住住", "tw"), "不要先開大絕")
+        # LoL vocab audit: other words + combinations
+        self.assertEqual(convert("核心裝", "tw"), "核心裝")
+        self.assertEqual(convert("凍線", "tw"), "凍線")
+        self.assertEqual(convert("集合", "tw"), "集合")
+        self.assertEqual(convert("我傳送落嚟", "tw"), "我傳送下來")
+        self.assertEqual(convert("佢喺草入面蹲緊", "tw"), "他在草裡面在蹲")
+        self.assertEqual(convert("打佢唔入", "tw"), "打不動他")
+        self.assertEqual(convert("集火佢個射手", "tw"), "集火他的射手")
+        self.assertEqual(convert("快啲開大住，落重擊搶龍！", "tw"),
+                         "快點開大絕,用重擊搶龍!")
+        self.assertEqual(convert("快啲開大住，落重擊搶龍！", "cn"),
+                         "快点开大招,用惩戒抢龙!")
 
 
 if __name__ == "__main__":
