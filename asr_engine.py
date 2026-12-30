@@ -1,22 +1,33 @@
 """Offline Cantonese ASR: SenseVoice (yue) via sherpa-onnx + sounddevice.
 
 Heavy imports (sherpa_onnx, sounddevice, numpy) are lazy so CLI --help /
---convert / unit tests work without them. Model downloads once (~163 MB)
-from the official k2-fsa/sherpa-onnx GitHub release, SHA-256 verified.
-Audio never leaves the machine.
+--convert / unit tests work without them. Model is SenseVoiceSmall
+fine-tuned on Cantonese (WenetSpeech-Yue), int8, downloads once
+(~241 MB) from Hugging Face at a pinned revision, SHA-256 verified
+per file. Audio never leaves the machine.
 """
 import hashlib
 import os
-import tarfile
 import threading
 import urllib.request
 from pathlib import Path
 
-MODEL_NAME = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"
-MODEL_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/"
-             f"asr-models/{MODEL_NAME}.tar.bz2")
-MODEL_SHA256 = "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e"
-MODEL_SIZE = 163002883
+MODEL_NAME = "sensevoice-small-yue"
+# jackuh02/WenetSpeech-Yue-ASR-ONNX, pinned revision (Tommy chose the
+# Cantonese fine-tune over stock SenseVoice on 2026-12-30).
+MODEL_REVISION = "2071548ac2b7db392984569f046df193061df496"
+MODEL_BASE_URL = ("https://huggingface.co/jackuh02/WenetSpeech-Yue-ASR-ONNX"
+                  f"/resolve/{MODEL_REVISION}/sensevoice-small-yue")
+# filename -> (size bytes, sha256 from the publisher's SHA256SUMS)
+MODEL_FILES = {
+    "model.int8.onnx": (241161214,
+                        "f3ff73c9b37a23f884935dcfa04260c98043ee97540ce8ffa5de5af8a635e866"),
+    "tokens.txt": (315894,
+                   "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"),
+}
+MODEL_SIZE = sum(size for size, _ in MODEL_FILES.values())
+MODEL_URL = MODEL_BASE_URL + "/model.int8.onnx"
+MODEL_SHA256 = MODEL_FILES["model.int8.onnx"][1]
 SAMPLE_RATE = 16000
 MAX_SECONDS = 30
 
@@ -39,24 +50,14 @@ def sha256_file(path, chunk=1024 * 1024):
     return h.hexdigest()
 
 
-def download_model(model_dir, progress=None):
-    """Download + verify + extract the model. progress(done,total) optional.
-
-    Raises RuntimeError on SHA mismatch (archive deleted) or network error.
-    Returns Path of extracted model dir.
-    """
-    model_dir = Path(model_dir)
-    if model_ready(model_dir):
-        return model_dir
-    parent = model_dir.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    archive = parent / (MODEL_NAME + ".tar.bz2.part")
-    req = urllib.request.Request(MODEL_URL, headers={"User-Agent": "PlzLearnCangjie/1.1"})
+def _download_file(url, dest, size, sha256, progress=None, done_before=0,
+                   total=MODEL_SIZE):
+    part = dest.with_suffix(dest.suffix + ".part")
+    req = urllib.request.Request(url, headers={"User-Agent": "PlzLearnCangjie/1.2"})
     done = 0
     try:
         with urllib.request.urlopen(req, timeout=60) as resp, \
-                open(archive, "wb") as out:
-            total = int(resp.headers.get("Content-Length") or MODEL_SIZE)
+                open(part, "wb") as out:
             while True:
                 block = resp.read(1024 * 256)
                 if not block:
@@ -64,27 +65,42 @@ def download_model(model_dir, progress=None):
                 out.write(block)
                 done += len(block)
                 if progress:
-                    progress(done, total)
+                    progress(done_before + done, total)
     except Exception as exc:
-        archive.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
         raise RuntimeError(f"model download failed: {exc}") from exc
-    digest = sha256_file(archive)
-    if digest != MODEL_SHA256:
-        archive.unlink(missing_ok=True)
+    if done != size or sha256_file(part) != sha256:
+        part.unlink(missing_ok=True)
         raise RuntimeError(
-            f"model SHA-256 mismatch: got {digest}, expected {MODEL_SHA256}")
-    final_archive = parent / (MODEL_NAME + ".tar.bz2")
-    os.replace(archive, final_archive)
-    with tarfile.open(final_archive, "r:bz2") as tar:
-        # Guard against path traversal in the archive.
-        for member in tar.getmembers():
-            target = (parent / member.name).resolve()
-            if not str(target).startswith(str(parent.resolve())):
-                raise RuntimeError(f"unsafe path in model archive: {member.name}")
-        tar.extractall(parent)
-    final_archive.unlink(missing_ok=True)
+            f"model file {dest.name} failed size/SHA-256 verification")
+    os.replace(part, dest)
+    return done
+
+
+def download_model(model_dir, progress=None):
+    """Download + verify the model files. progress(done,total) optional.
+
+    Raises RuntimeError on size/SHA mismatch or network error.
+    Returns Path of the model dir.
+    """
+    model_dir = Path(model_dir)
+    if model_ready(model_dir):
+        return model_dir
+    model_dir.mkdir(parents=True, exist_ok=True)
+    done_before = 0
+    for name, (size, sha256) in MODEL_FILES.items():
+        dest = model_dir / name
+        if dest.exists() and dest.stat().st_size == size \
+                and sha256_file(dest) == sha256:
+            done_before += size
+            if progress:
+                progress(done_before, MODEL_SIZE)
+            continue
+        done_before += _download_file(
+            f"{MODEL_BASE_URL}/{name}", dest, size, sha256,
+            progress=progress, done_before=done_before)
     if not model_ready(model_dir):
-        raise RuntimeError("model extracted but model.int8.onnx/tokens.txt missing")
+        raise RuntimeError("model downloaded but model.int8.onnx/tokens.txt missing")
     return model_dir
 
 

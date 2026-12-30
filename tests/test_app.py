@@ -29,9 +29,15 @@ class TestWinInput(unittest.TestCase):
 class TestAsrEngine(unittest.TestCase):
     def test_model_constants(self):
         self.assertTrue(asr_engine.MODEL_URL.startswith(
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"))
+            "https://huggingface.co/jackuh02/WenetSpeech-Yue-ASR-ONNX/resolve/"))
+        self.assertIn(asr_engine.MODEL_REVISION, asr_engine.MODEL_URL)
         self.assertEqual(len(asr_engine.MODEL_SHA256), 64)
         int(asr_engine.MODEL_SHA256, 16)  # valid hex
+        self.assertEqual(asr_engine.MODEL_SIZE,
+                         sum(v[0] for v in asr_engine.MODEL_FILES.values()))
+        for size, sha in asr_engine.MODEL_FILES.values():
+            self.assertGreater(size, 0)
+            int(sha, 16)
 
     def test_model_not_ready_empty_dir(self):
         with tempfile.TemporaryDirectory() as td:
@@ -52,7 +58,7 @@ class TestApp(unittest.TestCase):
         self.assertEqual(app.DEFAULT_SETTINGS["mode"], "tw")
 
     def test_version(self):
-        self.assertEqual(app.VERSION, "1.1.9")
+        self.assertEqual(app.VERSION, "1.2.0")
 
     def test_no_cmd_window_launcher(self):
         # Normal launch must use pythonw (no console window left open).

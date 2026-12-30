@@ -1,4 +1,4 @@
-"""PlzLearnCangjie v1.1.9 - Cantonese voice input.
+"""PlzLearnCangjie v1.2.0 - Cantonese voice input.
 
 Hold F8 (configurable) to talk in Cantonese; on release the speech is
 recognized offline (SenseVoice yue), converted to Taiwan Mandarin
@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.1.9"
+VERSION = "1.2.0"
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) \
     if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 # Writable dir for settings/log/model: exe dir when frozen, else app dir.
@@ -385,7 +385,7 @@ def run_gui():
     def refresh_model_label():
         model_var.set("模型：已就緒（離線辨識）"
                       if asr_engine.model_ready(model_dir)
-                      else "模型：未下載（約 163 MB，只需一次）")
+                      else "模型：未下載（約 241 MB，只需一次）")
     refresh_model_label()
     ttk.Label(frame, textvariable=model_var).pack(anchor="w", pady=(6, 2))
     progress.pack(fill="x")
