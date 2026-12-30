@@ -35,11 +35,11 @@ class TestConverter(unittest.TestCase):
 
     def test_lol_terms_tw_from_cn_words(self):
         self.assertEqual(convert("打大龍，佢有大招同懲戒", "tw"),
-                         "打巴龍，他有大絕跟重擊")
+                         "打巴龍,他有大絕跟重擊")
 
     def test_lol_terms_cn_from_tw_words(self):
         self.assertEqual(convert("打巴龍，佢有大絕同重擊", "cn"),
-                         "打大龙，他有大招跟惩戒")
+                         "打大龙,他有大招跟惩戒")
 
     def test_simplified_chars(self):
         self.assertEqual(to_simplified("我們這裡"), "我们这里")
@@ -72,15 +72,15 @@ class TestParentCases(unittest.TestCase):
 
     def test_cases(self):
         cases = [
-            ("唔好打喇，等我返嚟先開團", "不要打了，等我回來再開團",
-             "不要打了，等我回来再开团"),
-            ("對面打野喺下路，小心啲唔好送頭", "對面打野在下路，小心點不要送頭",
-             "对面打野在下路，小心点不要送头"),
-            ("我冇大招，等陣先打得唔得", "我沒有大絕，等一下再打行不行",
-             "我没有大招，等一下再打行不行"),
-            ("唔使驚，我有閃現", "不用怕，我有閃現", "不用怕，我有闪现"),
+            ("唔好打喇，等我返嚟先開團", "不要打了,等我回來再開團",
+             "不要打了,等我回来再开团"),
+            ("對面打野喺下路，小心啲唔好送頭", "對面打野在下路,小心點不要送頭",
+             "对面打野在下路,小心点不要送头"),
+            ("我冇大招，等陣先打得唔得", "我沒有大絕,等一下再打行不行",
+             "我没有大招,等一下再打行不行"),
+            ("唔使驚，我有閃現", "不用怕,我有閃現", "不用怕,我有闪现"),
             ("你打完未", "你打完了嗎", "你打完了吗"),
-            ("佢返嚟未？", "他回來了嗎？", "他回来了吗？"),
+            ("佢返嚟未？", "他回來了嗎?", "他回来了吗?"),
         ]
         for src, tw, cn in cases:
             self.assertEqual(convert(src, "tw"), tw, src)
@@ -150,6 +150,18 @@ class TestSimplifiedAsrInput(unittest.TestCase):
         for src, tw, cn in cases:
             self.assertEqual(convert(src, "tw"), tw, src)
             self.assertEqual(convert(src, "cn"), cn, src)
+
+
+class TestWesternPunct(unittest.TestCase):
+    def test_default_western(self):
+        self.assertEqual(convert("快啲嚟，唔好送頭！", "tw"),
+                         "快點來,不要送頭!")
+        self.assertEqual(convert("你打完未？", "cn"), "你打完了吗?")
+
+    def test_off_keeps_cjk(self):
+        self.assertEqual(
+            convert("快啲嚟，唔好送頭！", "tw", western_punct=False),
+            "快點來，不要送頭！")
 
 
 if __name__ == "__main__":

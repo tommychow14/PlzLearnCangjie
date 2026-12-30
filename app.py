@@ -1,4 +1,4 @@
-"""PlzLearnCangjie v1.1.4 - Cantonese voice input.
+"""PlzLearnCangjie v1.1.5 - Cantonese voice input.
 
 Hold F8 (configurable) to talk in Cantonese; on release the speech is
 recognized offline (SenseVoice yue), converted to Taiwan Mandarin
@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.1.4"
+VERSION = "1.1.5"
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) \
     if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 # Writable dir for settings/log/model: exe dir when frozen, else app dir.
@@ -33,6 +33,7 @@ DEFAULT_SETTINGS = {
     "only_lol_foreground": True,
     "mic_device": None,
     "preroll": True,   # keep mic open, include 0.8s before key press
+    "western_punct": True,  # , . ? ! instead of ，。？！
 }
 
 
@@ -94,15 +95,15 @@ def show_error_dialog(title, message):
 
 SELF_TEST_CASES = [
     ("我哋而家去打巴龍", "我們現在去打巴龍", "我们现在去打大龙"),
-    ("唔好入去，佢哋有大絕", "不要進去，他們有大絕", "不要进去，他们有大招"),
-    ("你做咩唔嚟幫手？", "你為什麼不來幫忙？", "你为什么不来帮忙？"),
-    ("呢度好危險，快啲走", "這裡很危險，快點走", "这里很危险，快点走"),
-    ("我冇重擊，等陣先打", "我沒有重擊，等一下再打", "我没有惩戒，等一下再打"),
+    ("唔好入去，佢哋有大絕", "不要進去,他們有大絕", "不要进去,他们有大招"),
+    ("你做咩唔嚟幫手？", "你為什麼不來幫忙?", "你为什么不来帮忙?"),
+    ("呢度好危險，快啲走", "這裡很危險,快點走", "这里很危险,快点走"),
+    ("我冇重擊，等陣先打", "我沒有重擊,等一下再打", "我没有惩戒,等一下再打"),
     ("佢返咗屋企", "他回了家", "他回了家"),
     ("唔該幫我插眼", "麻煩幫我插眼", "麻烦帮我插眼"),
-    ("而家唔得閒，等陣再講", "現在沒空，等一下再說", "现在没空，等一下再说"),
-    ("佢哋喺下路，唔好過去", "他們在下路，不要過去", "他们在下路，不要过去"),
-    ("我好想贏，唔好送頭", "我很想贏，不要送頭", "我很想赢，不要送头"),
+    ("而家唔得閒，等陣再講", "現在沒空,等一下再說", "现在没空,等一下再说"),
+    ("佢哋喺下路，唔好過去", "他們在下路,不要過去", "他们在下路,不要过去"),
+    ("我好想贏，唔好送頭", "我很想贏,不要送頭", "我很想赢,不要送头"),
 ]
 
 
@@ -236,7 +237,9 @@ class Controller:
             except ValueError as exc:
                 self.on_status(str(exc))
                 custom = None
-            text = convert(raw, self.settings["mode"], custom)
+            text = convert(raw, self.settings["mode"], custom,
+                           western_punct=self.settings.get(
+                               "western_punct", True))
             log(f"raw={raw!r} converted={text!r} mode={self.settings['mode']}")
             self.on_result(raw, text)
             if not text:
@@ -292,13 +295,15 @@ def run_gui():
     lol_var = tk.BooleanVar(value=settings["only_lol_foreground"])
     hotkey_var = tk.StringVar(value=settings["hotkey"])
     preroll_var = tk.BooleanVar(value=settings.get("preroll", True))
+    punct_var = tk.BooleanVar(value=settings.get("western_punct", True))
 
     def persist(*_):
         settings.update(mode=mode_var.get(), send_mode=send_var.get(),
                         auto_send=auto_var.get(),
                         only_lol_foreground=lol_var.get(),
                         hotkey=hotkey_var.get(),
-                        preroll=preroll_var.get())
+                        preroll=preroll_var.get(),
+                        western_punct=punct_var.get())
         save_settings(settings)
 
     box = ttk.LabelFrame(frame, text="輸出語言")
@@ -327,6 +332,9 @@ def run_gui():
         command=lambda: (persist(),
                          controller.set_preroll(preroll_var.get()))
         ).pack(anchor="w", pady=(6, 0))
+    ttk.Checkbutton(
+        frame, text="西式標點符號（, . ? ! 代替 ，。？！）",
+        variable=punct_var, command=persist).pack(anchor="w")
 
     row = ttk.Frame(frame)
     row.pack(fill="x", pady=6)

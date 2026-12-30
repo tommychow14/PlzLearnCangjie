@@ -281,7 +281,13 @@ def load_custom_dict(path):
     return result
 
 
-def convert(text, mode="tw", custom=None):
+WESTERN_PUNCT = {"，": ",", "。": ".", "？": "?", "！": "!",
+                 "、": ",", "；": ";", "：": ":", "「": '"',
+                 "」": '"', "『": "'", "』": "'", "（": "(", "）": ")",
+                 "…": "...", "—": "-", "～": "~"}
+
+
+def convert(text, mode="tw", custom=None, western_punct=True):
     """Convert Cantonese colloquial text to mode 'tw' or 'cn'."""
     if mode not in MODES:
         raise ValueError(f"unknown mode: {mode!r} (expected tw or cn)")
@@ -307,6 +313,8 @@ def convert(text, mode="tw", custom=None):
         terms = dict(LOL_CN)
         terms.update(custom.get("cn", {}))
         out = _apply_dict(out, terms)
+    if western_punct:
+        out = "".join(WESTERN_PUNCT.get(ch, ch) for ch in out)
     # Punctuation tidy: no space before CJK punctuation, collapse spaces.
     out = re.sub(r"\s+([，。？！、；：])", r"\1", out)
     out = re.sub(r" {2,}", " ", out).strip()
