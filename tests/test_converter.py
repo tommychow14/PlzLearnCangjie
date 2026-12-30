@@ -164,5 +164,15 @@ class TestWesternPunct(unittest.TestCase):
             "快點來，不要送頭！")
 
 
+class TestSmiteVariants(unittest.TestCase):
+    """落重擊 ASR homophone variants -> 用重擊 / 用惩戒."""
+
+    def test_cases(self):
+        for src in ("落重擊", "落鐘擊", "落重機", "落懲戒"):
+            self.assertEqual(convert(src, "tw"), "用重擊", src)
+            self.assertEqual(convert(src, "cn"), "用惩戒", src)
+        self.assertEqual(convert("快啲落重擊", "tw"), "快點用重擊")
+
+
 if __name__ == "__main__":
     unittest.main()
