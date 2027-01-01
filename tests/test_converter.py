@@ -64,6 +64,14 @@ class TestTenCases(unittest.TestCase):
         self.assertEqual(convert("知识同常识", "tw"), "知識跟常識")
         self.assertEqual(convert("知识同常识", "cn"), "知识跟常识")
 
+    def test_lek_and_misheard_ng_pai(self):
+        # Tommy 2027-01-01: 咁叻你去五排啦, ASR heard 五 as 誤;
+        # 叻 must become 厲害 in Mandarin modes, 誤排 back to 五排.
+        for raw in ("咁叻你去五排啦", "咁叻你去誤排啦", "咁叻你去误排啦"):
+            self.assertEqual(convert(raw, "tw"), "這麼厲害你去五排啦")
+            self.assertEqual(convert(raw, "cn"), "这么厉害你去五排啦")
+        self.assertEqual(convert("佢好叻", "tw"), "他好厲害")
+
     def test_tw(self):
         for src, tw, _cn in SELF_TEST_CASES:
             with self.subTest(src=src):

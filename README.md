@@ -98,7 +98,7 @@ python app.py --transcribe test.wav
 ## 開發
 
 ```
-python -m unittest discover -s tests   # stdlib only，Linux 可跑，46 個測試
+python -m unittest discover -s tests   # stdlib only，Linux 可跑，47 個測試
 ```
 
 檔案：`bootstrap.py`（最早入口，先寫 log、faulthandler、出錯彈窗，唔會無聲失敗）、
@@ -112,7 +112,7 @@ SenseVoice 原版依 FunASR Model License）。
 
 ## 已知限制／驗證狀態
 
-- 已驗證：46 個單元測試、SenseVoice-Yue 真實下載同廣東話測試 WAV 轉錄、
+- 已驗證：47 個單元測試、SenseVoice-Yue 真實下載同廣東話測試 WAV 轉錄、
   虛擬顯示器 GUI（Linux）；Windows 上已確認程式開到、錄到音。
 - 未確認：SenseVoice-Yue 喺實際 Windows 機嘅表現、LoL 入面打字、
   Vanguard 行為、自訂熱鍵捕捉、喺程式入面按詞典更新嘅全流程。

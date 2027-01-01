@@ -9,7 +9,7 @@ User does not know Cangjie input — hence the name. He communicates in
 Traditional Chinese with Cantonese wording, short one-line briefs; treat a
 brief as a commission, build + verify, state what is untested.
 
-## Status: v1.3.1 (+ post-release README/dictionary-URL commit), 46 tests pass, 31 commits, 19 tags (v1.0.0–v1.3.1)
+## Status: v1.3.1 (+ post-release README/dictionary-URL commit), 47 tests pass, 32 commits, 19 tags (v1.0.0–v1.3.1)
 
 ## Architecture
 - `bootstrap.py` — earliest entry: log before app import, faulthandler,
